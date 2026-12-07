@@ -1,0 +1,24 @@
+{
+  "name": "@note-auto-publisher/worker",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "wrangler deploy --dry-run --outdir dist",
+    "dev": "wrangler dev",
+    "lint": "eslint src test",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@cf-wasm/photon": "^0.4.0",
+    "aws4fetch": "^1.0.20",
+    "fast-xml-parser": "^5.3.0",
+    "ulid": "^3.0.1",
+    "zod": "^4.1.12"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^4.20251207.0",
+    "wrangler": "^4.171.0"
+  }
+}

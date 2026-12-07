@@ -1,0 +1,95 @@
+# note-auto-publisher
+
+日本の一次情報から英語記事とアイキャッチ画像を生成し、note.com に**下書きだけ**を保存するモノレポです。公開操作は実装していません。
+
+## 構成
+
+- `worker/`: Cloudflare Workers の日次 Cron、RSS/Reddit 収集、Workers AI、R2、Webhook 送信
+- `local-poster/`: Hono の Webhook 受信、画像保存、ファイルキュー、Playwright の下書き保存
+
+Node.js 22.13 以上が必要です。
+
+```bash
+npm install
+npx playwright install chromium
+npm run lint
+npm run typecheck
+npm test
+npm run build
+```
+
+## ローカル設定
+
+```bash
+cd local-poster
+cp .env.example .env
+openssl rand -hex 32
+```
+
+生成した値を `.env` の `WEBHOOK_SHARED_SECRET` に設定します。`.env`、`data/auth.json`、記事キュー、画像、スクリーンショットは Git 管理外です。
+
+初回ログインは headed Chromium で行います。
+
+```bash
+npm run auth
+npm run post
+```
+
+`npm run auth` では note.com への手動ログイン後に Enter を押し、セッションを `data/auth.json` に保存します。`SESSION_EXPIRED` が通知されたら同じ手順で再認証します。`npm run post` はキュー先頭 1 件だけを処理し、空なら終了します。通常投稿が失敗した記事は `articles/failed/` へ移動し、自動再試行しません。セッション切れの記事だけはキューに残ります。
+
+**Phase 1 の実 DOM 検証は未実施です。** `src/poster/selectors.ts` は候補セレクタなので、実運用前に `npm run auth` でログインし、エディタ上でタイトル・本文・画像・タグ・下書き保存・公開キャンセルの各セレクタを確認してください。公開ダイアログが出た場合はキャンセルして失敗します。
+
+### Webhook
+
+```bash
+npm run dev
+```
+
+- `GET /health`: 認証不要のヘルスチェック
+- `POST /api/v1/articles`: `X-Webhook-Secret` と `X-Article-Id` が必要
+
+受信時に Zod で検証し、R2 の画像を 15 秒以内に `data/images/` へ保存してからキューへ登録します。画像取得失敗は 502 を返し、キューへ保存しません。
+
+### launchd
+
+`com.note-auto-publisher.plist.example` の 3 箇所のパスを実際の絶対パスへ置き換え、`~/Library/LaunchAgents/com.note-auto-publisher.plist` へコピーして有効化します。
+
+```bash
+launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.note-auto-publisher.plist
+launchctl kickstart gui/$(id -u)/com.note-auto-publisher.post
+```
+
+毎時 0 分に `npm run post` が実行されます。
+
+## Workers 設定
+
+`worker/wrangler.toml` の KV ID を実際の値へ置き換えます。R2 バケットは非公開のままにします。
+
+```bash
+cd worker
+npx wrangler secret put LOCAL_WEBHOOK_SECRET
+npx wrangler secret put NOTIFY_WEBHOOK_URL
+npx wrangler secret put R2_ACCOUNT_ID
+npx wrangler secret put R2_ACCESS_KEY_ID
+npx wrangler secret put R2_SECRET_ACCESS_KEY
+```
+
+`LOCAL_WEBHOOK_SECRET` はローカルの `WEBHOOK_SHARED_SECRET` と同じ値です。R2 の Access Key には対象バケットへの読み書き権限だけを付与します。
+
+R2 binding 自体は presigned URL を発行できないため、binding で画像を PUT し、`aws4fetch` と S3 互換認証情報で TTL 1 時間の GET URL に署名します。`NOTIFY_WEBHOOK_URL` は Slack Incoming Webhook または Discord Webhook を設定できます。
+
+```bash
+npm run dev
+curl "http://localhost:8787/__scheduled?cron=0+0+*+*+*"
+npm run build
+npx wrangler deploy
+```
+
+Cron は `0 0 * * *`（UTC、毎日 09:00 JST）です。Phase 3 のローカル結合時は `LOCAL_WEBHOOK_URL=http://127.0.0.1:8788/api/v1/articles`、本番では Named Tunnel の HTTPS URL を使います。Tunnel は `cloudflared` で `http://localhost:8788` へ転送してください。
+
+## 運用上の注意
+
+- 記事は必ず人間が内容と Sources を確認してから公開します。
+- 生成記事 5 本の品質レビュー、実際の note 下書き保存、Tunnel 疎通、3 日間の本番監視はデプロイ前後の手動 DoD です。
+- `run:state`、`seen:url:*`、`dl:*` は Workers KV で管理します。Webhook 全失敗時の再送は手動です。
+- note.com の DOM 変更時は `local-poster/src/poster/selectors.ts` を修正し、headed で再検証します。

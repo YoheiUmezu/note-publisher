@@ -1,0 +1,33 @@
+name = "note-auto-publisher"
+main = "src/index.ts"
+compatibility_date = "2026-11-01"
+
+[ai]
+binding = "AI"
+
+[[kv_namespaces]]
+binding = "KV"
+id = "replace_with_kv_namespace_id"
+preview_id = "replace_with_preview_kv_namespace_id"
+
+[[r2_buckets]]
+binding = "R2"
+bucket_name = "note-auto-images"
+preview_bucket_name = "note-auto-images-dev"
+
+[triggers]
+crons = ["0 0 * * *"]
+
+[vars]
+ENVIRONMENT = "development"
+LLM_MODEL = "@cf/meta/llama-3.3-70b-instruct"
+IMAGE_MODEL = "@cf/black-forest-labs/flux-1-schnell"
+IMAGE_WIDTH = "1024"
+IMAGE_HEIGHT = "576"
+LOCAL_WEBHOOK_URL = "http://127.0.0.1:8788/api/v1/articles"
+R2_BUCKET_NAME = "note-auto-images"
+NEWS_SOURCES_JSON = '[{"name":"prtimes","url":"https://prtimes.jp/index.rdf"},{"name":"reddit-japantravel","url":"https://www.reddit.com/r/JapanTravel/new.json?limit=25"}]'
+
+# Set with wrangler secret put:
+# LOCAL_WEBHOOK_SECRET, NOTIFY_WEBHOOK_URL, R2_ACCOUNT_ID,
+# R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY
