@@ -9,6 +9,10 @@ const configSchema = z.object({
   DATA_DIR: z.string().min(1).default("./data"),
   HEADLESS: z.enum(["true", "false"]).default("false").transform((value) => value === "true"),
   DRY_RUN: z.enum(["true", "false"]).default("false").transform((value) => value === "true"),
+  NOTE_AUTO_RELOGIN: z.enum(["true", "false"]).default("false").transform((value) => value === "true"),
+  NOTE_EMAIL: z.string().default(""),
+  NOTE_PASSWORD: z.string().default(""),
+  SESSION_REAUTH_COOLDOWN_MINUTES: z.coerce.number().int().min(0).max(1440).default(360),
   NOTE_DRAFT_ONLY: z.enum(["true", "false"]).default("true").transform((value) => value === "true"),
   ENABLE_PUBLISH_CONFIRM: z.string().default(""),
 });
@@ -23,6 +27,10 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env) {
     dataDir: resolve(parsed.DATA_DIR),
     headless: parsed.HEADLESS,
     dryRun: parsed.DRY_RUN,
+    autoRelogin: parsed.NOTE_AUTO_RELOGIN,
+    noteEmail: parsed.NOTE_EMAIL,
+    notePassword: parsed.NOTE_PASSWORD,
+    sessionReauthCooldownMinutes: parsed.SESSION_REAUTH_COOLDOWN_MINUTES,
     noteDraftOnly: parsed.NOTE_DRAFT_ONLY,
     enablePublishConfirm: parsed.ENABLE_PUBLISH_CONFIRM,
   };

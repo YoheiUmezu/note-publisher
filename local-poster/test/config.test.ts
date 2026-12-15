@@ -7,6 +7,8 @@ describe("publish safety", () => {
   it("defaults to draft-only and requires both explicit publish settings", () => {
     const defaults = loadConfig(environment);
     expect(defaults.noteDraftOnly).toBe(true);
+    expect(defaults.autoRelogin).toBe(false);
+    expect(defaults.sessionReauthCooldownMinutes).toBe(360);
     expect(isPublishApproved(defaults)).toBe(false);
     expect(isPublishApproved(loadConfig({ ...environment, NOTE_DRAFT_ONLY: "false" }))).toBe(false);
     expect(isPublishApproved(loadConfig({

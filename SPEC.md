@@ -328,13 +328,13 @@ cp .env.example .env   # WEBHOOK_SHARED_SECRET 等を設定
 npm run auth           # src/auth/login.ts
 ```
 
-動作: headed Chromium で `https://note.com/login` を開き、**ユーザーが手動でログイン**（2 段階認証含む）→ エンターキーで保存 → `playwright` の `context.storageState({ path: "data/auth.json" })` を保存して終了。`auth.json` は **gitignore 必須**。note.com のセッションはおおよそ 2〜4 週間で失効するため、セッション切れ通知を受けたら `npm run auth` を再実行する運用手順を README に明記。
+動作: headed Chromium で `https://note.com/login` を開き、**ユーザーが手動でログイン**（2 段階認証含む）→ エンターキーで保存 → `playwright` の `context.storageState()` を一時ファイル経由で `data/auth.json` に原子保存して終了。`auth.json` は **gitignore 必須**。note.com のセッションはおおよそ 2〜4 週間で失効する。`NOTE_AUTO_RELOGIN=true` と `NOTE_EMAIL`・`NOTE_PASSWORD` を設定した場合は自動再ログインを試行し、2 段階認証・CAPTCHA・自動認証失敗時は `npm run auth` による手動復旧へ戻る。
 
 ### 4.4 Playwright 投稿フロー（`npm run post` = `src/poster/post.ts`）
 
 1. ロック獲得 → `queue/` 先頭 1 件読み込み
 2. `data/auth.json` を storageState として Chromium 起動（headless: **false 推奨**。初期検証は headed で動作確認し、安定後に `HEADLESS=true` env で切替可能とする）
-3. `https://editor.note.com/new` 遷移 → **セッションガード**: URL が `/login` 系へリダイレクトしたら即座に中断、スクリーンショット撮影、`SESSION_EXPIRED` 通知、exit 3（キューはそのまま保持）
+3. `https://editor.note.com/new` 遷移 → **セッションガード**: URL が `/login` 系へリダイレクトしたら中断・スクリーンショット撮影。自動再ログイン有効時は認証情報で再認証し、同じ記事を 1 回だけ再試行する。無効・再認証失敗・2 回目のセッション切れは `SESSION_EXPIRED` または `SESSION_REAUTH_FAILED` 通知、exit 3（キューはそのまま保持）
 4. タイトル入力 → 本文貼り付け（Markdown は note エディタの変換に依存。変換不整合が多い場合のフェイルセーフとして、**本文は見出し付きプレーンテキスト貼り付け + 手動整形の妥協案**も Phase 1 で検証する — 確定は検証後）
 5. 画像設定: 見出し画像は **presigned URL からダウンロード済みのローカルファイル**をアップロード（setInputFiles）。アップロード完了を `waitForResponse`/`waitForSelector` で確認（タイムアウト 60s）
 6. ハッシュタグ入力（note のタグ欄へ逐次入力 + Enter）
@@ -364,9 +364,9 @@ export const SELECTORS = {
 | 要件 | 実装 |
 |---|---|
 | デフォルト下書き | `NOTE_DRAFT_ONLY`（デフォルト `true`）。`false` でもコード内で二次確認ダイアログ相当の env `ENABLE_PUBLISH_CONFIRM=YES_I_UNDERSTAND` がない限り publish 不可 |
-| セッション切れ検知 | 各遷移後に URL/`loginIndicator` を確認。`SESSION_EXPIRED` で即中断・通知・exit 3 |
+| セッション切れ検知 | 各遷移後に URL/`loginIndicator` を確認。自動再ログイン有効時は 1 回だけ復旧・再試行し、失敗時は通知・exit 3 |
 | 失敗時スクリーンショット | 全例外パスで撮影（try/finally）、`screenshots/` に保存 |
-| 自動リトライ禁止 | `post.ts` 内にリトライループを書かない。失敗 = 終了 + 通知 |
+| 自動再試行の制限 | セッション切れ時の自動再ログイン後のみ同一記事を 1 回再試行。通常の投稿失敗は自動再試行せず終了 + 通知 |
 | 二重起動防止 | `data/.lock/` mkdir 排他 + stale PID 判定 |
 | 単発 1 件のみ | `npm run post` は必ず 1 件で終了（複数件一括は将来の拡張でロック前提にする） |
 | 検証モード | `DRY_RUN=true` では note 遷移・Webhook 送信・キュー投入・seen URL 登録・R2 保存を行わない。トークンと状態遷移は一意な KV キーへ記録する |
@@ -385,7 +385,10 @@ export const SELECTORS = {
 |---|---|---|---|
 | `POST_DRAFT_SAVED` | ローカル | info | 下書き保存成功。note の下書き一覧で目視確認して手動公開 |
 | `ARTICLE_RECEIVED` | ローカル | info | Webhook 受信・キュー保存成功 |
-| `SESSION_EXPIRED` | ローカル | **critical** | 即 `npm run auth` を再実行 |
+| `SESSION_EXPIRED` | ローカル | **critical** | 自動復旧無効時。即 `npm run auth` を再実行 |
+| `SESSION_REAUTH_ATTEMPT` | ローカル | info | セッション切れを検知し、自動再ログインを 1 回試行 |
+| `SESSION_REAUTH_SUCCEEDED` | ローカル | info | 自動再ログイン成功。同じ記事を 1 回だけ再試行 |
+| `SESSION_REAUTH_FAILED` | ローカル | **critical** | 自動復旧失敗または 2 回目のセッション切れ。cooldown 後の再試行、または `npm run auth` で手動復旧 |
 | `POST_FAILED` | ローカル | **critical** | screenshot を確認。selectors.ts 改修が必要な可能性 |
 | `WORKER_RUN_FAILED` | Workers | **critical** | `run:state.error` を確認。wrangler tail で追跡 |
 | `DEAD_LETTER_CREATED` | Workers | **critical** | ローカルサーバー不通 or バリデーション拒否。手動で `dl:*` を確認 |

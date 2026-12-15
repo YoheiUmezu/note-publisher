@@ -1,5 +1,5 @@
 export interface LocalNotification {
-  code: "POST_DRAFT_SAVED" | "ARTICLE_RECEIVED" | "SESSION_EXPIRED" | "POST_FAILED";
+  code: "POST_DRAFT_SAVED" | "ARTICLE_RECEIVED" | "SESSION_EXPIRED" | "SESSION_REAUTH_ATTEMPT" | "SESSION_REAUTH_SUCCEEDED" | "SESSION_REAUTH_FAILED" | "POST_FAILED";
   level: "info" | "critical";
   articleId: string;
   reason: string;

@@ -21,6 +21,10 @@ beforeEach(async () => {
     dataDir,
     headless: true,
     dryRun: false,
+    autoRelogin: false,
+    noteEmail: "",
+    notePassword: "",
+    sessionReauthCooldownMinutes: 360,
     noteDraftOnly: true,
     enablePublishConfirm: "",
   };
