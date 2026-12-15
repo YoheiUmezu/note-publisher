@@ -1,5 +1,6 @@
 import type { GeneratedArticle, ImageAsset, Topic } from "../src/types";
 import type { AiArticle } from "../src/generator/schema";
+import { EYECATCH_IMAGE_PROMPT } from "../src/generator/prompt";
 
 export const topic: Topic = {
   title: "New seasonal rail pass announced for regional Japan",
@@ -21,7 +22,7 @@ export const validArticle: GeneratedArticle = {
     sources: [{ title: "Railway announcement", url: "https://example.com/news/rail-pass" }],
     estimatedReadMinutes: 5,
   },
-  imagePrompt: "A quiet rural Japanese railway station in winter. Soft morning light creates a calm blue and gold palette. No people, lettering, or logos appear.",
+  imagePrompt: EYECATCH_IMAGE_PROMPT,
   meta: {
     topicUrl: topic.url,
     topicTitle: topic.title,
@@ -37,7 +38,6 @@ export const validAiArticle: AiArticle = {
     hashtags: validArticle.article.hashtags,
     estimatedReadMinutes: validArticle.article.estimatedReadMinutes,
   },
-  imagePrompt: validArticle.imagePrompt,
 };
 
 export const imageAsset: ImageAsset = {

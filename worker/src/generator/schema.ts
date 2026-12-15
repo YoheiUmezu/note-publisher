@@ -29,13 +29,13 @@ export const aiArticleSchema = z.object({
     hashtags: z.array(z.string().regex(/^[a-z0-9][a-z0-9-]*$/u)).min(3).max(5),
     estimatedReadMinutes: z.number().int().min(1).max(30),
   }),
-  imagePrompt: z.string().min(1),
 });
 
 export type AiArticle = z.infer<typeof aiArticleSchema>;
 
 export const generatedArticleSchema = aiArticleSchema.extend({
   version: z.literal("1"),
+  imagePrompt: z.string().min(1),
   id: z.string().regex(ULID_PATTERN),
   generatedAt: z.iso.datetime(),
   article: aiArticleSchema.shape.article.extend({
@@ -57,7 +57,7 @@ export const generatedArticleSchema = aiArticleSchema.extend({
 export const articleJsonSchema = {
   type: "object",
   additionalProperties: false,
-  required: ["article", "imagePrompt"],
+  required: ["article"],
   properties: {
     article: {
       type: "object",
@@ -76,6 +76,5 @@ export const articleJsonSchema = {
         estimatedReadMinutes: { type: "integer", minimum: 1, maximum: 30 },
       },
     },
-    imagePrompt: { type: "string", minLength: 1 },
   },
 } as const;

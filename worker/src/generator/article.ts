@@ -2,7 +2,7 @@ import { z } from "zod";
 import { aiArticleSchema, articleJsonSchema, generatedArticleSchema } from "./schema";
 import type { AiArticle } from "./schema";
 import { compressTopic, estimateTokens } from "./material";
-import { buildUserPrompt, REPAIR_SYSTEM_PROMPT, SYSTEM_PROMPT } from "./prompt";
+import { buildUserPrompt, EYECATCH_IMAGE_PROMPT, REPAIR_SYSTEM_PROMPT, SYSTEM_PROMPT } from "./prompt";
 import type {
   AiRunner,
   ArticleGenerationResult,
@@ -122,7 +122,7 @@ export function completeArticle(aiArticle: AiArticle, topic: Topic, id: string, 
       bodyMarkdown,
       sources: [source],
     },
-    imagePrompt: aiArticle.imagePrompt,
+    imagePrompt: EYECATCH_IMAGE_PROMPT,
     meta: { topicUrl: topic.url, topicTitle: topic.title, source: topic.source },
   });
 }

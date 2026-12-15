@@ -2,7 +2,7 @@
 
 日本の一次情報から英語記事とアイキャッチ画像を生成し、note.com に**下書きだけ**を保存するモノレポです。公開操作は実装していません。
 
-記事は独立系エディトリアルメディア **JAPAN, THROUGH HER**（Japan, seen through a woman's eyes）の編集方針で生成します。日本在住の女性編集者の視点から、美容・美意識・文化・伝統・日常を、静かな英語で海外女性読者へ伝えます。プロンプトの単一情報源は `worker/src/generator/prompt.ts` です。
+記事は独立系エディトリアルメディア **JAPAN, THROUGH HER**（Japan, seen through a woman's eyes）の編集方針で生成します。日本在住の女性編集者の視点から、美容・美意識・文化・伝統・日常を、静かな英語で海外女性読者へ伝えます。記事プロンプトと全記事共通のアイキャッチ用 `EYECATCH_IMAGE_PROMPT` の単一情報源は `worker/src/generator/prompt.ts` です。画像は日本の朝のスキンケアを題材にした固定の quiet editorial photograph で、記事 LLM には画像プロンプトを生成させません。
 
 ## 構成
 
@@ -102,7 +102,7 @@ Cron は `0 0 * * *`（UTC、毎日 09:00 JST）です。Phase 3 のローカル
 
 ## トークン最小化・検証モード
 
-日常運用は Cloudflare Cron とローカルプロセスだけで動き、Kimi Code・Kimi API は呼び出しません。Workers AI の素材はコードで圧縮し、ID・meta・Sources をコードで付与します。`LLM_MAX_TOKENS` はデフォルト 3200（設定可能範囲 2400〜4000）で、1400語までの生出力と JSON オーバーヘッドを想定しています。出典は別途コードで付くため、この上限内で本文が切れにくい設定です。
+日常運用は Cloudflare Cron とローカルプロセスだけで動き、Kimi Code・Kimi API は呼び出しません。Workers AI の素材はコードで圧縮し、ID・meta・Sources・imagePrompt をコードで付与します。`LLM_MAX_TOKENS` はデフォルト 3200（設定可能範囲 2400〜4000）で、1400語までの生出力と JSON オーバーヘッドを想定しています。出典は別途コードで付くため、この上限内で本文が切れにくい設定です。
 
 各実行のトークン実測値（Workers AI が返す場合）または推定値、再生成回数・理由、FLUX 呼出回数、素材圧縮率は `run:metrics:<runId>` に保存します。本文・秘密情報・署名付き URL はメトリクスへ保存しません。
 

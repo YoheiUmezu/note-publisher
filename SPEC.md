@@ -259,7 +259,7 @@ NEWS_SOURCES_JSON = '[{"name":"prtimes","url":"https://prtimes.jp/index.rdf"},{"
     "sources": [{ "title": "string", "url": "string(https)" }],
     "estimatedReadMinutes": 5
   },
-  "imagePrompt": "string (FLUX 用。人物の顔・手・文字を含まない構成指示。シーン・雰囲気・色調を英語で 2〜4 文)",
+  "imagePrompt": "string (コード固定の FLUX 用プロンプト。記事生成 LLM には出力させない)",
   "meta": {
     "topicUrl": "string (収集元URL)",
     "topicTitle": "string",
@@ -268,10 +268,11 @@ NEWS_SOURCES_JSON = '[{"name":"prtimes","url":"https://prtimes.jp/index.rdf"},{"
 }
 ```
 
-**検証とリトライ**: 生成後に `schema.ts` の Zod スキーマで検証。失敗時は最大 2 回リトライ（`MAX_LLM_RETRIES=2`）。構造エラーは不正 JSON・短い検証エラー・許可 URL/タイトル/重要数値だけを送り、内容不足は圧縮済み素材を送る。元素材全文は再送せず、新しい事実・URL・数値の追加を禁止する。`max_tokens` はデフォルト 3200 とし、ID・meta・Sources はコードで付与する。トークン使用量と再生成理由を `run:metrics:<runId>` に記録する。それでも失敗なら `run:state = failed` + 通知。連続失敗 3 回で LLM 呼び出し自体をスキップするサーキットブレーカーは Phase 4 以降の拡張。
+**検証とリトライ**: 生成後に `schema.ts` の Zod スキーマで検証。失敗時は最大 2 回リトライ（`MAX_LLM_RETRIES=2`）。構造エラーは不正 JSON・短い検証エラー・許可 URL/タイトル/重要数値だけを送り、内容不足は圧縮済み素材を送る。元素材全文は再送せず、新しい事実・URL・数値の追加を禁止する。`max_tokens` はデフォルト 3200 とし、ID・meta・Sources・imagePrompt はコードで付与する。トークン使用量と再生成理由を `run:metrics:<runId>` に記録する。それでも失敗なら `run:state = failed` + 通知。連続失敗 3 回で LLM 呼び出し自体をスキップするサーキットブレーカーは Phase 4 以降の拡張。
 
 ### 3.6 画像生成とローカルへの受け渡し
 
+- **固定プロンプト**: `EYECATCH_IMAGE_PROMPT` を全記事で使用し、記事生成 LLM には画像プロンプトを出力させない。日本の朝のスキンケア、女性の手、陶器の水盤、木のトレイ、象牙色の布、無地の frosted glass、和紙、自然光、左側の余白、ivory/washi beige/ink black、細い deep bordeaux のシルクコードを指定する。顔・文字・ロゴ・ラベル・富士山・桜・鳥居・ネオン・観光地は禁止する
 - **生成**: `AI.run(IMAGE_MODEL, { prompt: imagePrompt })` → PNG バイナリ。生成成功は 1 記事 1 回。FLUX 呼出失敗・画像未取得の場合だけ 1 回再試行（合計最大 2 回）し、変換失敗・Webhook 再送・受信再試行・Playwright 失敗では再生成しない
 - **変換・圧縮**: `sharp`(WASM 版、Workers 対応) で 1024×576 へリサイズ、JPEG q80 へ変換。**目標 300KB 以下**。超過時は q70 → 960×540 と段階的に下げる
 - **アップロード**: R2 キー `images/YYYY/MM/DD/<ulid>.jpg`。**バケットは非公開**とし、署名付き URL（`r2.createPresignedUrl`、**TTL 3600 秒**）を発行してペイロードに含める
