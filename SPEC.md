@@ -25,7 +25,7 @@
 
 | 領域 | 選定 | 理由 |
 |---|---|---|
-| 記事生成 LLM | **Cloudflare Workers AI `@cf/meta/llama-3.3-70b-instruct`（JSON mode）** | Workers 内完結で外部 API 呼び出し・シークレット管理・レイテンシの問題を回避。フォールバックは将来の拡張として Gemini API を `LLM_PROVIDER` env で切替可能な構造にする（Phase 3 実装時点では Workers AI のみ） |
+| 記事生成 LLM | **Cloudflare Workers AI `@cf/meta/llama-3.3-70b-instruct-fp8-fast`（JSON mode）** | Workers 内完結で外部 API 呼び出し・シークレット管理・レイテンシの問題を回避。フォールバックは将来の拡張として Gemini API を `LLM_PROVIDER` env で切替可能な構造にする（Phase 3 実装時点では Workers AI のみ） |
 | 画像生成 | **Workers AI `@cf/black-forest-labs/flux-1-schnell`** | 高速・低コスト。出力 1024×576（16:9）で note 見出し画像に適する |
 | 一時画像保管 | **Cloudflare R2** | Base64 直送の 4〜6MB 制約を回避。署名付き URL（TTL 1 時間）でローカルへ受け渡し |
 | ローカル Webhook サーバー | **Hono（Node.js 22 / TypeScript）** | 軽量、Zod 連携が素直、型安全 |
@@ -175,7 +175,7 @@ crons = ["0 0 * * *"]              # 09:00 JST
 
 [vars]
 ENVIRONMENT = "production"
-LLM_MODEL = "@cf/meta/llama-3.3-70b-instruct"
+LLM_MODEL = "@cf/meta/llama-3.3-70b-instruct-fp8-fast"
 IMAGE_MODEL = "@cf/black-forest-labs/flux-1-schnell"
 IMAGE_WIDTH = "1024"
 IMAGE_HEIGHT = "576"
@@ -268,13 +268,13 @@ NEWS_SOURCES_JSON = '[{"name":"prtimes","url":"https://prtimes.jp/index.rdf"},{"
 }
 ```
 
-**検証とリトライ**: 生成後に `schema.ts` の Zod スキーマで検証。失敗時は最大 2 回リトライ（`MAX_LLM_RETRIES=2`）。構造エラーは不正 JSON・短い検証エラー・許可 URL/タイトル/重要数値だけを送り、内容不足は圧縮済み素材を送る。元素材全文は再送せず、新しい事実・URL・数値の追加を禁止する。`max_tokens` はデフォルト 3200 とし、ID・meta・Sources・imagePrompt はコードで付与する。トークン使用量と再生成理由を `run:metrics:<runId>` に記録する。それでも失敗なら `run:state = failed` + 通知。連続失敗 3 回で LLM 呼び出し自体をスキップするサーキットブレーカーは Phase 4 以降の拡張。
+**検証とリトライ**: 生成後に `schema.ts` の Zod スキーマで検証。失敗時は最大 2 回リトライ（`MAX_LLM_RETRIES=2`）。構造エラーは不正 JSON・短い検証エラー・許可 URL/タイトル/重要数値だけを送り、内容不足は圧縮済み素材から再構成する。元素材全文や内容修復前の長文は再送せず、新しい事実・URL・数値の追加を禁止する。本文は 4 つの H2 と各 2 段落を基本とし、見出し数・長さ・段落数・語数・繰り返しを Zod で検証する。`temperature=0.1`、`max_tokens` はデフォルト 3200 とし、ID・meta・Sources・imagePrompt はコードで付与する。xgrammar 非対応の alternation を JSON Schema に使わず、リード形式は Zod と正規化で検証する。トークン使用量と再生成理由を `run:metrics:<runId>` に記録する。それでも失敗なら `run:state = failed` + 通知し、記事を送信しない。連続失敗 3 回で LLM 呼び出し自体をスキップするサーキットブレーカーは Phase 4 以降の拡張。
 
 ### 3.6 画像生成とローカルへの受け渡し
 
 - **固定プロンプト**: `EYECATCH_IMAGE_PROMPT` を全記事で使用し、記事生成 LLM には画像プロンプトを出力させない。日本の朝のスキンケア、女性の手、陶器の水盤、木のトレイ、象牙色の布、無地の frosted glass、和紙、自然光、左側の余白、ivory/washi beige/ink black、細い deep bordeaux のシルクコードを指定する。顔・文字・ロゴ・ラベル・富士山・桜・鳥居・ネオン・観光地は禁止する
-- **生成**: `AI.run(IMAGE_MODEL, { prompt: imagePrompt })` → PNG バイナリ。生成成功は 1 記事 1 回。FLUX 呼出失敗・画像未取得の場合だけ 1 回再試行（合計最大 2 回）し、変換失敗・Webhook 再送・受信再試行・Playwright 失敗では再生成しない
-- **変換・圧縮**: `sharp`(WASM 版、Workers 対応) で 1024×576 へリサイズ、JPEG q80 へ変換。**目標 300KB 以下**。超過時は q70 → 960×540 と段階的に下げる
+- **生成**: `AI.run(IMAGE_MODEL, { prompt: imagePrompt, steps: 4 })` → Base64 画像。FLUX Schnell には `width`・`height` を渡さない。生成成功は 1 記事 1 回。FLUX 呼出失敗・画像未取得の場合だけ 1 回再試行（合計最大 2 回）し、変換失敗・Webhook 再送・受信再試行・Playwright 失敗では再生成しない
+- **変換・圧縮**: Workers 対応 WASM 画像処理で目標アスペクト比へ中央 crop してから 1024×576 へリサイズし、JPEG q80 へ変換（正方形画像の引き伸ばしを防ぐ）。**目標 300KB 以下**。超過時は q70 → 960×540 と段階的に下げる
 - **アップロード**: R2 キー `images/YYYY/MM/DD/<ulid>.jpg`。**バケットは非公開**とし、署名付き URL（`r2.createPresignedUrl`、**TTL 3600 秒**）を発行してペイロードに含める
 - **受け渡し方式の決定**: **R2 経由（presigned URL）を採用**。Base64 直送は採用しない — 理由: ① Worker のペイロード組み立てメモリ圧力 ② Tunnel 経由の大ボディは切断リスク ③ 再送時の再送コスト。Webhook ペイロードには画像のメタ情報のみ（`r2Key`, `url`, `width`, `height`, `bytes`）を含め、本文+画像メタ合計 **1MB 以下**を強制（超過時は即 `run:state = failed`）
 - 画像の残滓対策: presigned URL の TTL 1 時間で自然にアクセス不能になる運用とする（R2 ライフサイクルルールの設定は Phase 4）

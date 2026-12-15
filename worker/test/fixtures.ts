@@ -10,6 +10,19 @@ export const topic: Topic = {
   description: "A regional railway announced a seasonal pass for international visitors.",
 };
 
+const editorialBody = [
+  "The meaning of daily care",
+  "Texture and routine",
+  "Fragrance in close proximity",
+  "A quiet editorial perspective",
+].map((heading, section) => {
+  const paragraph = (start: number) => Array.from(
+    { length: 100 },
+    (_, index) => `detail${section}-${start + index}`,
+  ).join(" ");
+  return `## ${heading}\n\n${paragraph(0)}\n\n${paragraph(100)}`;
+}).join("\n\n");
+
 export const validArticle: GeneratedArticle = {
   version: "1",
   id: "01ARZ3NDEKTSV4RRFFQ69G5FAV",
@@ -17,7 +30,7 @@ export const validArticle: GeneratedArticle = {
   article: {
     title: "Japan's New Regional Rail Pass Makes Winter Travel Easier for Visitors",
     lead: "Bottom line: A new pass makes regional rail travel simpler. International visitors can plan fewer individual tickets.",
-    bodyMarkdown: `## Why the pass matters\n\n${Array.from({ length: 800 }, () => "travel").join(" ")}\n\n## Sources:\n\n- [Railway announcement](https://example.com/news/rail-pass)`,
+    bodyMarkdown: `${editorialBody}\n\n## Sources:\n\n- [Railway announcement](https://example.com/news/rail-pass)`,
     hashtags: ["japan", "travel", "railways"],
     sources: [{ title: "Railway announcement", url: "https://example.com/news/rail-pass" }],
     estimatedReadMinutes: 5,

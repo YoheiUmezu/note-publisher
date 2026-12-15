@@ -13,6 +13,31 @@ function wordsBetween(minimum: number, maximum: number) {
   };
 }
 
+function hasRefinedHeadings(value: string): boolean {
+  const headings = [...value.matchAll(/^##(?!#)\s+(.+)$/gmu)].map((match) => match[1]?.trim() ?? "");
+  return headings.length >= 3 && headings.length <= 8 && headings.every((heading) =>
+    heading.length <= 100 && countWords(heading) <= 12,
+  );
+}
+
+function hasSpaciousParagraphs(value: string): boolean {
+  const paragraphs = value.split(/\n\s*\n/u).map((paragraph) => paragraph.trim())
+    .filter((paragraph) => paragraph && !paragraph.startsWith("#"));
+  return paragraphs.length >= 6 && paragraphs.every((paragraph) => countWords(paragraph) <= 180);
+}
+
+function hasNoRepeatedShingles(value: string): boolean {
+  const words = value.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
+  const counts = new Map<string, number>();
+  for (let index = 0; index <= words.length - 4; index += 1) {
+    const shingle = words.slice(index, index + 4).join(" ");
+    const count = (counts.get(shingle) ?? 0) + 1;
+    if (count > 3) return false;
+    counts.set(shingle, count);
+  }
+  return true;
+}
+
 const bodyBaseSchema = z.string().min(1)
   .refine((value) => /^##\s+\S+/mu.test(value), "bodyMarkdown must contain H2 headings");
 
@@ -22,6 +47,9 @@ export const aiArticleSchema = z.object({
     lead: z.string().min(1).regex(/^(?:Bottom line:|TL;DR:)/u),
     bodyMarkdown: bodyBaseSchema
       .refine((value) => !/https?:\/\//iu.test(value), "bodyMarkdown must not contain generated URLs")
+      .refine(hasRefinedHeadings, "bodyMarkdown must use 3-8 refined H2 headings of at most 12 words each")
+      .refine(hasSpaciousParagraphs, "bodyMarkdown must use at least 6 short non-heading paragraphs")
+      .refine(hasNoRepeatedShingles, "bodyMarkdown must not repeat phrases or paragraphs")
       .refine(
         wordsBetween(800, 1400),
         "bodyMarkdown must contain 800 to 1400 words before Sources",
@@ -66,7 +94,11 @@ export const articleJsonSchema = {
       properties: {
         title: { type: "string", minLength: 60, maxLength: 100 },
         lead: { type: "string", minLength: 1 },
-        bodyMarkdown: { type: "string", minLength: 1 },
+        bodyMarkdown: {
+          type: "string",
+          minLength: 3000,
+          maxLength: 14000,
+        },
         hashtags: {
           type: "array",
           minItems: 3,

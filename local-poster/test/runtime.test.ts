@@ -19,5 +19,8 @@ describe("daily runtime", () => {
     expect(sources.join("\n")).not.toMatch(/kimi|moonshot/iu);
     const localSources = await Promise.all((await sourceFiles(roots[0] ?? "")).map((file) => readFile(file, "utf8")));
     expect(localSources.join("\n")).not.toMatch(/generateArticle|generateImage|AI\.run/u);
+    const wrangler = await readFile(join(process.cwd(), "..", "worker", "wrangler.toml"), "utf8");
+    expect(wrangler).toContain('LLM_MODEL = "@cf/meta/llama-3.3-70b-instruct-fp8-fast"');
+    expect(wrangler).toContain('crons = ["0 0 * * *"]');
   });
 });

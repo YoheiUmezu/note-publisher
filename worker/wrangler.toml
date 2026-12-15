@@ -20,7 +20,7 @@ crons = ["0 0 * * *"]
 
 [vars]
 ENVIRONMENT = "development"
-LLM_MODEL = "@cf/meta/llama-3.3-70b-instruct"
+LLM_MODEL = "@cf/meta/llama-3.3-70b-instruct-fp8-fast"
 IMAGE_MODEL = "@cf/black-forest-labs/flux-1-schnell"
 IMAGE_WIDTH = "1024"
 IMAGE_HEIGHT = "576"
