@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { estimateTokens } from "../src/generator/material";
-import { buildUserPrompt, REPAIR_SYSTEM_PROMPT, SYSTEM_PROMPT } from "../src/generator/prompt";
+import { buildUserPrompt, EYECATCH_IMAGE_PROMPT, REPAIR_SYSTEM_PROMPT, SYSTEM_PROMPT } from "../src/generator/prompt";
 import { articleJsonSchema } from "../src/generator/schema";
-import { topic } from "./fixtures";
+import { topic, validAiArticle, validArticle } from "./fixtures";
+import { completeArticle } from "../src/generator/article";
 import { compressTopic } from "../src/generator/material";
 
 describe("JAPAN, THROUGH HER editorial prompt", () => {
@@ -34,8 +35,18 @@ describe("JAPAN, THROUGH HER editorial prompt", () => {
 
   it("keeps a bounded fixed prompt and the existing JSON contract", () => {
     expect(estimateTokens(SYSTEM_PROMPT)).toBeLessThan(700);
-    expect(Object.keys(articleJsonSchema.properties)).toEqual(["article", "imagePrompt"]);
+    expect(Object.keys(articleJsonSchema.properties)).toEqual(["article"]);
     expect(articleJsonSchema.properties.article.properties).not.toHaveProperty("category");
+  });
+
+  it("uses the fixed eyecatch prompt without asking the article LLM to invent one", () => {
+    expect(EYECATCH_IMAGE_PROMPT).toContain("Only a woman's hands are visible");
+    expect(EYECATCH_IMAGE_PROMPT).toContain("generous negative space on the left side");
+    expect(EYECATCH_IMAGE_PROMPT).toContain("deep bordeaux silk cord");
+    expect(EYECATCH_IMAGE_PROMPT).toContain("No face, no text, no letters, no logo");
+    expect(SYSTEM_PROMPT).not.toContain("imagePrompt:");
+    const completed = completeArticle(validAiArticle, topic, validArticle.id, validArticle.generatedAt);
+    expect(completed.imagePrompt).toBe(EYECATCH_IMAGE_PROMPT);
   });
 
   it("passes only compressed source material in the user prompt", () => {
