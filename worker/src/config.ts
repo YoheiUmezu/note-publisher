@@ -10,6 +10,9 @@ export interface Env {
   IMAGE_MODEL: string;
   IMAGE_WIDTH?: string;
   IMAGE_HEIGHT?: string;
+  LLM_MAX_TOKENS?: string;
+  DRY_RUN?: string;
+  REDELIVERY_SECRET?: string;
   NEWS_SOURCES_JSON: string;
   LOCAL_WEBHOOK_URL: string;
   LOCAL_WEBHOOK_SECRET: string;

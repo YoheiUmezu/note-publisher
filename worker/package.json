@@ -8,7 +8,8 @@
     "dev": "wrangler dev",
     "lint": "eslint src test",
     "test": "vitest run",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "validate": "vitest run test/validation.test.ts --reporter=verbose"
   },
   "dependencies": {
     "@cf-wasm/photon": "^0.4.0",

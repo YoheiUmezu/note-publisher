@@ -43,6 +43,15 @@ export async function runPost(config: AppConfig = loadConfig()): Promise<number>
   try {
     queued = await peekNextArticle(config.dataDir);
     if (!queued) return 0;
+    if (config.dryRun) {
+      console.log(JSON.stringify({
+        status: "DRY_RUN_OK",
+        articleId: queued.entry.id,
+        title: queued.entry.article.title,
+        queueUnchanged: true,
+      }));
+      return 0;
+    }
     const authenticated = await createAuthenticatedContext(config);
     browser = authenticated.browser;
     page = await authenticated.context.newPage();

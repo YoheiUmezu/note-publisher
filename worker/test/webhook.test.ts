@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { createPayload, deliverArticle, serializePayload } from "../src/delivery/webhook";
+import { createPayload, deliverArticle, redactUrls, serializePayload } from "../src/delivery/webhook";
 import type { Env } from "../src/config";
 import { imageAsset, validArticle } from "./fixtures";
 
@@ -42,6 +42,12 @@ describe("webhook delivery", () => {
     expect(request?.headers).toMatchObject({ "X-Article-Id": validArticle.id });
   });
 
+  it("redacts signed URL query strings from errors", () => {
+    const redacted = redactUrls(`failed ${imageAsset.url}`);
+    expect(redacted).not.toContain("X-Amz-Signature");
+    expect(redacted).not.toContain("signature=test");
+  });
+
   it("creates a dead letter after all attempts fail", async () => {
     const env = environment();
     const fetchImpl = vi.fn<typeof fetch>().mockImplementation(async () => new Response("no", { status: 500 }));
@@ -50,6 +56,9 @@ describe("webhook delivery", () => {
       sleep: vi.fn().mockResolvedValue(undefined),
     })).rejects.toThrow("created dl:");
     expect(env.KV.put).toHaveBeenCalledWith(`dl:${validArticle.id}`, expect.stringContaining(lastErrorText()));
+    const stored = JSON.parse(String(vi.mocked(env.KV.put).mock.calls[0]?.[1] ?? "{}"));
+    expect(stored.r2Key).toBe(imageAsset.r2Key);
+    expect(stored.payload).toEqual(createPayload(validArticle, imageAsset));
   });
 });
 

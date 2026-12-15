@@ -10,6 +10,11 @@ export interface GeneratedImage {
   height: number;
 }
 
+export interface GeneratedImageResult {
+  image: GeneratedImage;
+  attempts: number;
+}
+
 function decodeBase64(value: string): Uint8Array {
   const binary = atob(value);
   const bytes = new Uint8Array(binary.length);
@@ -60,15 +65,20 @@ export async function generateImage(
   prompt: string,
   width = 1024,
   height = 576,
-): Promise<GeneratedImage> {
+): Promise<GeneratedImageResult> {
+  let bytes: Uint8Array | null = null;
   let lastError: unknown;
+  let attempts = 0;
   for (let attempt = 0; attempt < 2; attempt += 1) {
+    attempts = attempt + 1;
     try {
       const response = await ai.run(model, { prompt, width, height, steps: 4 });
-      return compressJpeg(imageResponseBytes(response), width, height);
+      bytes = imageResponseBytes(response);
+      break;
     } catch (error) {
       lastError = error;
     }
   }
-  throw new Error(`Image generation failed after retry: ${String(lastError)}`);
+  if (!bytes) throw new Error(`Image generation failed to return an image after ${attempts} attempt(s): ${String(lastError)}`);
+  return { image: compressJpeg(bytes, width, height), attempts };
 }

@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AppConfig } from "../src/config";
 import { createApp } from "../src/webhook/routes";
+import { enqueueArticle, markFailed, markPosted, peekNextArticle } from "../src/queue/store";
 import { articleId, jpegBytes, validPayload } from "./fixtures";
 
 let dataDir: string;
@@ -19,6 +20,7 @@ beforeEach(async () => {
     notifyWebhookUrl: "",
     dataDir,
     headless: true,
+    dryRun: false,
     noteDraftOnly: true,
     enablePublishConfirm: "",
   };
@@ -67,6 +69,50 @@ describe("webhook routes", () => {
     const fetchImpl = vi.fn<typeof fetch>().mockResolvedValue(new Response("missing", { status: 404 }));
     const app = createApp(config, { fetchImpl });
     expect((await request(app)).status).toBe(502);
+    expect(await readdir(join(dataDir, "articles", "queue"))).toEqual([]);
+  });
+
+  it("skips a duplicate queued article before downloading again", async () => {
+    const fetchImpl = vi.fn<typeof fetch>().mockImplementation(async () => new Response(jpegBytes, { status: 200 }));
+    const app = createApp(config, { fetchImpl });
+    await request(app);
+    const duplicate = await request(app);
+    expect(duplicate.status).toBe(200);
+    expect(await duplicate.json()).toMatchObject({ duplicate: true, status: "queued" });
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+    expect(await readdir(join(dataDir, "articles", "queue"))).toHaveLength(1);
+  });
+
+  it("never requeues a posted article", async () => {
+    const entry = await enqueueArticle(dataDir, articleId, validPayload);
+    const queued = await peekNextArticle(dataDir);
+    await markPosted(dataDir, entry, queued?.path ?? "", "https://editor.note.com/notes/n123/edit");
+    const fetchImpl = vi.fn<typeof fetch>();
+    const app = createApp(config, { fetchImpl });
+    const response = await request(app);
+    expect(await response.json()).toMatchObject({ duplicate: true, status: "posted" });
+    expect(fetchImpl).not.toHaveBeenCalled();
+    expect(await readdir(join(dataDir, "articles", "queue"))).toEqual([]);
+  });
+
+  it("does not automatically requeue a failed article", async () => {
+    const entry = await enqueueArticle(dataDir, articleId, validPayload);
+    const queued = await peekNextArticle(dataDir);
+    await markFailed(dataDir, entry, queued?.path ?? "", new Error("failed"), null);
+    const app = createApp(config, { fetchImpl: vi.fn() });
+    const response = await request(app);
+    expect(await response.json()).toMatchObject({ duplicate: true, status: "failed" });
+    expect(await readdir(join(dataDir, "articles", "queue"))).toEqual([]);
+  });
+
+  it("validates but does not download or queue in dry-run mode", async () => {
+    config.dryRun = true;
+    const fetchImpl = vi.fn<typeof fetch>();
+    const app = createApp(config, { fetchImpl });
+    const response = await request(app);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ dryRun: true });
+    expect(fetchImpl).not.toHaveBeenCalled();
     await expect(readdir(join(dataDir, "articles", "queue"))).rejects.toThrow();
   });
 });

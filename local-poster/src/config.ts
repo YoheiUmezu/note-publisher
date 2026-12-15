@@ -8,6 +8,7 @@ const configSchema = z.object({
   NOTIFY_WEBHOOK_URL: z.string().default(""),
   DATA_DIR: z.string().min(1).default("./data"),
   HEADLESS: z.enum(["true", "false"]).default("false").transform((value) => value === "true"),
+  DRY_RUN: z.enum(["true", "false"]).default("false").transform((value) => value === "true"),
   NOTE_DRAFT_ONLY: z.enum(["true", "false"]).default("true").transform((value) => value === "true"),
   ENABLE_PUBLISH_CONFIRM: z.string().default(""),
 });
@@ -21,6 +22,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env) {
     notifyWebhookUrl: parsed.NOTIFY_WEBHOOK_URL,
     dataDir: resolve(parsed.DATA_DIR),
     headless: parsed.HEADLESS,
+    dryRun: parsed.DRY_RUN,
     noteDraftOnly: parsed.NOTE_DRAFT_ONLY,
     enablePublishConfirm: parsed.ENABLE_PUBLISH_CONFIRM,
   };

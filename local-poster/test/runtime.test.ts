@@ -1,0 +1,23 @@
+import { readFile, readdir } from "node:fs/promises";
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+
+async function sourceFiles(directory: string): Promise<string[]> {
+  const entries = await readdir(directory, { withFileTypes: true });
+  const files = await Promise.all(entries.map(async (entry) => {
+    const path = join(directory, entry.name);
+    return entry.isDirectory() ? sourceFiles(path) : entry.name.endsWith(".ts") ? [path] : [];
+  }));
+  return files.flat();
+}
+
+describe("daily runtime", () => {
+  it("contains no Kimi agent or API integration", async () => {
+    const roots = [join(process.cwd(), "src"), join(process.cwd(), "..", "worker", "src")];
+    const files = (await Promise.all(roots.map(sourceFiles))).flat();
+    const sources = await Promise.all(files.map((file) => readFile(file, "utf8")));
+    expect(sources.join("\n")).not.toMatch(/kimi|moonshot/iu);
+    const localSources = await Promise.all((await sourceFiles(roots[0] ?? "")).map((file) => readFile(file, "utf8")));
+    expect(localSources.join("\n")).not.toMatch(/generateArticle|generateImage|AI\.run/u);
+  });
+});

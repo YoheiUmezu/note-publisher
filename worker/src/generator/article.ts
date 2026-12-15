@@ -1,11 +1,26 @@
-import { articleJsonSchema, generatedArticleSchema } from "./schema";
-import { buildUserPrompt, SYSTEM_PROMPT } from "./prompt";
-import type { AiRunner, GeneratedArticle, Topic } from "../types";
+import { z } from "zod";
+import { aiArticleSchema, articleJsonSchema, generatedArticleSchema } from "./schema";
+import type { AiArticle } from "./schema";
+import { compressTopic, estimateTokens } from "./material";
+import { buildUserPrompt, REPAIR_SYSTEM_PROMPT, SYSTEM_PROMPT } from "./prompt";
+import type {
+  AiRunner,
+  ArticleGenerationResult,
+  CompressedTopic,
+  GeneratedArticle,
+  TokenUsageSource,
+  Topic,
+} from "../types";
+
+export const DEFAULT_MAX_TOKENS = 3200;
+export const MAX_LLM_RETRIES = 2;
 
 interface Message {
-  role: "system" | "user" | "assistant";
+  role: "system" | "user";
   content: string;
 }
+
+type RepairKind = "structure" | "content";
 
 export function extractJson(raw: string): unknown {
   const fenced = raw.match(/```(?:json)?\s*([\s\S]*?)\s*```/iu);
@@ -15,9 +30,7 @@ export function extractJson(raw: string): unknown {
   } catch (error) {
     const start = candidate.indexOf("{");
     const end = candidate.lastIndexOf("}");
-    if (start >= 0 && end > start) {
-      return JSON.parse(candidate.slice(start, end + 1));
-    }
+    if (start >= 0 && end > start) return JSON.parse(candidate.slice(start, end + 1));
     throw error;
   }
 }
@@ -26,10 +39,104 @@ function responseText(response: unknown): string {
   if (typeof response === "string") return response;
   if (typeof response === "object" && response !== null && "response" in response) {
     const value = response.response;
-    if (typeof value === "string") return value;
-    return JSON.stringify(value);
+    return typeof value === "string" ? value : JSON.stringify(value);
   }
-  return JSON.stringify(response);
+  return JSON.stringify(response) ?? "";
+}
+
+function numberField(value: Record<string, unknown>, keys: string[]): number | null {
+  for (const key of keys) {
+    const candidate = value[key];
+    if (typeof candidate === "number" && Number.isFinite(candidate) && candidate >= 0) return candidate;
+  }
+  return null;
+}
+
+function measuredUsage(response: unknown): { inputTokens: number; outputTokens: number } | null {
+  if (typeof response !== "object" || response === null || !("usage" in response)) return null;
+  const usage = response.usage;
+  if (typeof usage !== "object" || usage === null) return null;
+  const record = usage as Record<string, unknown>;
+  const inputTokens = numberField(record, ["prompt_tokens", "input_tokens"]);
+  const outputTokens = numberField(record, ["completion_tokens", "output_tokens"]);
+  return inputTokens !== null && outputTokens !== null ? { inputTokens, outputTokens } : null;
+}
+
+function shortValidationError(error: unknown): string {
+  if (error instanceof z.ZodError) {
+    return error.issues.slice(0, 6).map((issue) =>
+      `${issue.path.join(".") || "root"} ${issue.code}: ${issue.message}`,
+    ).join("; ").slice(0, 1000);
+  }
+  return (error instanceof Error ? error.message : String(error)).slice(0, 1000);
+}
+
+function repairKind(error: unknown): RepairKind {
+  if (error instanceof z.ZodError) {
+    return error.issues.some((issue) =>
+      issue.path.includes("bodyMarkdown") || issue.path.includes("lead") || issue.code === "custom",
+    ) ? "content" : "structure";
+  }
+  return "structure";
+}
+
+function repairMessages(
+  kind: RepairKind,
+  raw: string,
+  reason: string,
+  compressed: CompressedTopic,
+): Message[] {
+  const allowed = {
+    urls: [compressed.material.url],
+    titles: [compressed.material.title],
+    importantNumbers: compressed.material.importantNumbers,
+  };
+  return [
+    { role: "system", content: REPAIR_SYSTEM_PROMPT },
+    {
+      role: "user",
+      content: JSON.stringify({
+        instruction: "Repair this JSON. Use only the allowed values and supplied compressed material; do not add facts, URLs, titles, or numbers.",
+        invalidOutput: raw.slice(0, 12_000),
+        validationError: reason,
+        allowed,
+        ...(kind === "content" ? { compressedMaterial: compressed.material } : {}),
+      }),
+    },
+  ];
+}
+
+function sourceTitle(value: string): string {
+  return value.replaceAll("[", "\\[").replaceAll("]", "\\]");
+}
+
+export function completeArticle(aiArticle: AiArticle, topic: Topic, id: string, generatedAt: string): GeneratedArticle {
+  const source = { title: topic.title, url: topic.url };
+  const bodyMarkdown = `${aiArticle.article.bodyMarkdown.trim()}\n\n## Sources:\n\n- [${sourceTitle(topic.title)}](<${topic.url}>)`;
+  return generatedArticleSchema.parse({
+    version: "1",
+    id,
+    generatedAt,
+    article: {
+      ...aiArticle.article,
+      bodyMarkdown,
+      sources: [source],
+    },
+    imagePrompt: aiArticle.imagePrompt,
+    meta: { topicUrl: topic.url, topicTitle: topic.title, source: topic.source },
+  });
+}
+
+function requestOptions(messages: Message[], maxTokens: number) {
+  return {
+    messages,
+    max_tokens: maxTokens,
+    response_format: { type: "json_schema", json_schema: articleJsonSchema },
+  };
+}
+
+function estimatedInputTokens(messages: Message[]): number {
+  return estimateTokens(JSON.stringify(messages)) + estimateTokens(JSON.stringify(articleJsonSchema));
 }
 
 export async function generateArticle(
@@ -38,43 +145,56 @@ export async function generateArticle(
   topic: Topic,
   id: string,
   generatedAt: string,
-  maxRetries = 2,
-): Promise<GeneratedArticle> {
-  const messages: Message[] = [
+  maxTokens = DEFAULT_MAX_TOKENS,
+): Promise<ArticleGenerationResult> {
+  const compressed = compressTopic(topic);
+  let messages: Message[] = [
     { role: "system", content: SYSTEM_PROMPT },
-    { role: "user", content: buildUserPrompt(topic, id, generatedAt) },
+    { role: "user", content: buildUserPrompt(compressed.material, generatedAt) },
   ];
+  let inputTokens = 0;
+  let outputTokens = 0;
+  let measuredCalls = 0;
+  const regenerationReasons: string[] = [];
   let lastError = "";
 
-  for (let attempt = 0; attempt <= maxRetries; attempt += 1) {
-    const response = await ai.run(model, {
-      messages,
-      response_format: { type: "json_schema", json_schema: articleJsonSchema },
-    });
+  for (let attempt = 0; attempt <= MAX_LLM_RETRIES; attempt += 1) {
+    const options = requestOptions(messages, maxTokens);
+    const response = await ai.run(model, options);
+    const raw = responseText(response);
+    const usage = measuredUsage(response);
+    inputTokens += usage?.inputTokens ?? estimatedInputTokens(messages);
+    outputTokens += usage?.outputTokens ?? estimateTokens(raw);
+    if (usage) measuredCalls += 1;
+
     try {
-      const raw = responseText(response);
-      const article = generatedArticleSchema.parse(extractJson(raw));
-      if (
-        article.id !== id ||
-        article.generatedAt !== generatedAt ||
-        article.meta.topicUrl !== topic.url ||
-        article.meta.topicTitle !== topic.title ||
-        article.meta.source !== topic.source
-      ) {
-        throw new Error("id, generatedAt, and meta must exactly match the supplied values");
-      }
-      return article;
-    } catch (error) {
-      lastError = error instanceof Error ? error.message : String(error);
-      messages.push(
-        { role: "assistant", content: responseText(response) },
-        {
-          role: "user",
-          content: `The JSON failed validation: ${lastError}. Return a corrected complete JSON object only.`,
+      const parsed = aiArticleSchema.parse(extractJson(raw));
+      const article = completeArticle(parsed, topic, id, generatedAt);
+      const source: TokenUsageSource = measuredCalls === 0
+        ? "estimated"
+        : measuredCalls === attempt + 1 ? "measured" : "mixed";
+      return {
+        article,
+        metrics: {
+          inputTokens,
+          outputTokens,
+          source,
+          llmAttempts: attempt + 1,
+          regenerationCount: attempt,
+          regenerationReasons,
+          compression: compressed.metrics,
         },
-      );
+      };
+    } catch (error) {
+      const reason = shortValidationError(error);
+      const kind = repairKind(error);
+      lastError = `${kind}: ${reason}`;
+      if (attempt < MAX_LLM_RETRIES) {
+        regenerationReasons.push(lastError.slice(0, 500));
+        messages = repairMessages(kind, raw, reason, compressed);
+      }
     }
   }
 
-  throw new Error(`Article generation failed after ${maxRetries + 1} attempts: ${lastError}`);
+  throw new Error(`Article generation failed after ${MAX_LLM_RETRIES + 1} attempts: ${lastError}`);
 }

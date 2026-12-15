@@ -3,16 +3,62 @@ import { parseNewsSources } from "../config";
 import type { Env } from "../config";
 import { uploadImage } from "../delivery/r2";
 import { deliverArticle } from "../delivery/webhook";
-import { generateArticle } from "../generator/article";
+import { DEFAULT_MAX_TOKENS, generateArticle } from "../generator/article";
 import { generateImage } from "../generator/image";
 import { crawlSources } from "./crawler";
 import { filterUnseen, markSeen } from "./dedup";
 import { notify } from "./notify";
 import { pickLatest } from "./scorer";
-import type { RunState } from "../types";
+import type { RunMetrics, RunState, TokenUsageSource } from "../types";
 
-export async function runPipeline(env: Env, now = () => new Date()): Promise<RunState> {
+export interface PipelineDependencies {
+  crawlSources: typeof crawlSources;
+  generateArticle: typeof generateArticle;
+  generateImage: typeof generateImage;
+  uploadImage: typeof uploadImage;
+  deliverArticle: typeof deliverArticle;
+}
+
+const defaultDependencies: PipelineDependencies = {
+  crawlSources,
+  generateArticle,
+  generateImage,
+  uploadImage,
+  deliverArticle,
+};
+
+function initialMetrics(state: RunState): RunMetrics {
+  return {
+    runId: state.runId,
+    startedAt: state.startedAt,
+    articleId: null,
+    articleTitle: null,
+    status: state.status,
+    dryRun: state.dryRun,
+    inputTokens: 0,
+    outputTokens: 0,
+    tokenUsageSource: "estimated",
+    llmAttempts: 0,
+    regenerationCount: 0,
+    regenerationReasons: [],
+    imageAttempts: 0,
+    compression: null,
+  };
+}
+
+function maxTokens(value: string | undefined): number {
+  if (value === undefined) return DEFAULT_MAX_TOKENS;
+  const parsed = Number(value);
+  return Number.isInteger(parsed) && parsed >= 2400 && parsed <= 4000 ? parsed : DEFAULT_MAX_TOKENS;
+}
+
+export async function runPipeline(
+  env: Env,
+  now = () => new Date(),
+  dependencies: PipelineDependencies = defaultDependencies,
+): Promise<RunState> {
   const startedAt = now().toISOString();
+  const dryRun = env.DRY_RUN === "true";
   const previous = await env.KV.get<RunState>("run:state", "json");
   if (previous?.status === "running") {
     await notify(env, {
@@ -24,12 +70,24 @@ export async function runPipeline(env: Env, now = () => new Date()): Promise<Run
     });
   }
 
-  let state: RunState = { status: "running", startedAt, articleId: null, error: null };
-  await env.KV.put("run:state", JSON.stringify(state));
+  let state: RunState = {
+    runId: ulid(),
+    status: "running",
+    startedAt,
+    articleId: null,
+    error: null,
+    dryRun,
+  };
+  let metrics = initialMetrics(state);
+  const saveState = async () => {
+    await env.KV.put("run:state", JSON.stringify(state));
+    await env.KV.put(`run:metrics:${state.runId}`, JSON.stringify(metrics));
+  };
+  await saveState();
 
   try {
     const sources = parseNewsSources(env.NEWS_SOURCES_JSON);
-    const { topics, errors } = await crawlSources(sources);
+    const { topics, errors } = await dependencies.crawlSources(sources);
     if (errors.length > 0) console.warn("Some news sources failed", errors);
     if (topics.length === 0 && errors.length === sources.length) {
       throw new Error(`All news sources failed: ${errors.join("; ")}`);
@@ -37,27 +95,63 @@ export async function runPipeline(env: Env, now = () => new Date()): Promise<Run
     const topic = pickLatest(await filterUnseen(env.KV, topics));
     if (!topic) {
       state = { ...state, status: "no_topic" };
-      await env.KV.put("run:state", JSON.stringify(state));
+      metrics = { ...metrics, status: state.status };
+      await saveState();
       return state;
     }
 
     const articleId = ulid();
     state = { ...state, articleId };
-    await env.KV.put("run:state", JSON.stringify(state));
-    const article = await generateArticle(env.AI, env.LLM_MODEL, topic, articleId, startedAt);
+    metrics = { ...metrics, articleId };
+    await saveState();
+    const generated = await dependencies.generateArticle(
+      env.AI,
+      env.LLM_MODEL,
+      topic,
+      articleId,
+      startedAt,
+      maxTokens(env.LLM_MAX_TOKENS),
+    );
+    const article = generated.article;
+    const source: TokenUsageSource = generated.metrics.source;
+    metrics = {
+      ...metrics,
+      articleTitle: article.article.title,
+      inputTokens: generated.metrics.inputTokens,
+      outputTokens: generated.metrics.outputTokens,
+      tokenUsageSource: source,
+      llmAttempts: generated.metrics.llmAttempts,
+      regenerationCount: generated.metrics.regenerationCount,
+      regenerationReasons: generated.metrics.regenerationReasons,
+      compression: generated.metrics.compression,
+    };
+    await saveState();
+
     const width = Number(env.IMAGE_WIDTH ?? 1024);
     const height = Number(env.IMAGE_HEIGHT ?? 576);
-    const generatedImage = await generateImage(env.AI, env.IMAGE_MODEL, article.imagePrompt, width, height);
-    const image = await uploadImage(env, articleId, startedAt, generatedImage);
-    await deliverArticle(env, article, image);
+    const generatedImage = await dependencies.generateImage(env.AI, env.IMAGE_MODEL, article.imagePrompt, width, height);
+    metrics = { ...metrics, imageAttempts: generatedImage.attempts };
+    await saveState();
+
+    if (dryRun) {
+      state = { ...state, status: "dry_run", error: null };
+      metrics = { ...metrics, status: state.status };
+      await saveState();
+      return state;
+    }
+
+    const image = await dependencies.uploadImage(env, articleId, startedAt, generatedImage.image);
+    await dependencies.deliverArticle(env, article, image);
     await markSeen(env.KV, topic, startedAt);
     state = { ...state, status: "posted", error: null };
-    await env.KV.put("run:state", JSON.stringify(state));
+    metrics = { ...metrics, status: state.status };
+    await saveState();
     return state;
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error);
     state = { ...state, status: "failed", error: reason };
-    await env.KV.put("run:state", JSON.stringify(state));
+    metrics = { ...metrics, status: state.status };
+    await saveState();
     await notify(env, {
       code: "WORKER_RUN_FAILED",
       level: "critical",

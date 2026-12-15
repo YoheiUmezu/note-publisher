@@ -16,6 +16,7 @@ npm run lint
 npm run typecheck
 npm test
 npm run build
+npm run validate
 ```
 
 ## ローカル設定
@@ -86,6 +87,26 @@ npx wrangler deploy
 ```
 
 Cron は `0 0 * * *`（UTC、毎日 09:00 JST）です。Phase 3 のローカル結合時は `LOCAL_WEBHOOK_URL=http://127.0.0.1:8788/api/v1/articles`、本番では Named Tunnel の HTTPS URL を使います。Tunnel は `cloudflared` で `http://localhost:8788` へ転送してください。
+
+## トークン最小化・検証モード
+
+日常運用は Cloudflare Cron とローカルプロセスだけで動き、Kimi Code・Kimi API は呼び出しません。Workers AI の素材はコードで圧縮し、ID・meta・Sources をコードで付与します。`LLM_MAX_TOKENS` はデフォルト 3200（設定可能範囲 2400〜4000）で、1400語までの生出力と JSON オーバーヘッドを想定しています。出典は別途コードで付くため、この上限内で本文が切れにくい設定です。
+
+各実行のトークン実測値（Workers AI が返す場合）または推定値、再生成回数・理由、FLUX 呼出回数、素材圧縮率は `run:metrics:<runId>` に保存します。本文・秘密情報・署名付き URL はメトリクスへ保存しません。
+
+`DRY_RUN=true` では、Workers は R2 アップロード・Webhook 送信・seen URL 登録を行わず、ローカル受信は画像取得・キュー投入を行いません。`npm run post` はブラウザを起動せず、キューを消費しません。モックだけを使う検証は次のコマンドです。
+
+```bash
+npm run validate
+```
+
+`failed/` の記事を人間が明示的に再キューする場合だけ、次を実行します。`posted/` は再キューできません。
+
+```bash
+npm run recover --workspace local-poster -- <article-ulid>
+```
+
+署名付き URL が期限切れになったデッドレターは、`REDELIVERY_SECRET` を設定した Worker の `POST /admin/redeliver` で人手再送します。本文 JSON は `{"id":"<article-ulid>"}`、認証ヘッダは `X-Redeliver-Secret` です。既存 R2 オブジェクトの再署名と同じ `X-Article-Id` での再送だけを行い、記事・画像は再生成しません。
 
 ## 運用上の注意
 

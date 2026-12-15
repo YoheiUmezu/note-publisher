@@ -1,4 +1,5 @@
 import type { GeneratedArticle, ImageAsset, Topic } from "../src/types";
+import type { AiArticle } from "../src/generator/schema";
 
 export const topic: Topic = {
   title: "New seasonal rail pass announced for regional Japan",
@@ -15,7 +16,7 @@ export const validArticle: GeneratedArticle = {
   article: {
     title: "Japan's New Regional Rail Pass Makes Winter Travel Easier for Visitors",
     lead: "Bottom line: A new pass makes regional rail travel simpler. International visitors can plan fewer individual tickets.",
-    bodyMarkdown: `## Why the pass matters\n\n${Array.from({ length: 790 }, () => "travel").join(" ")}\n\n## Sources:\n\n- [Railway announcement](https://example.com/news/rail-pass)`,
+    bodyMarkdown: `## Why the pass matters\n\n${Array.from({ length: 800 }, () => "travel").join(" ")}\n\n## Sources:\n\n- [Railway announcement](https://example.com/news/rail-pass)`,
     hashtags: ["japan", "travel", "railways"],
     sources: [{ title: "Railway announcement", url: "https://example.com/news/rail-pass" }],
     estimatedReadMinutes: 5,
@@ -26,6 +27,17 @@ export const validArticle: GeneratedArticle = {
     topicTitle: topic.title,
     source: topic.source,
   },
+};
+
+export const validAiArticle: AiArticle = {
+  article: {
+    title: validArticle.article.title,
+    lead: validArticle.article.lead,
+    bodyMarkdown: validArticle.article.bodyMarkdown.split("\n\n## Sources:")[0] ?? "",
+    hashtags: validArticle.article.hashtags,
+    estimatedReadMinutes: validArticle.article.estimatedReadMinutes,
+  },
+  imagePrompt: validArticle.imagePrompt,
 };
 
 export const imageAsset: ImageAsset = {

@@ -205,9 +205,10 @@ NEWS_SOURCES_JSON = '[{"name":"prtimes","url":"https://prtimes.jp/index.rdf"},{"
 
 | キー | 値 (JSON) | TTL / 備考 |
 |---|---|---|
-| `run:state` | `{"status":"running\|posted\|no_topic\|failed","startedAt":"ISO8601","articleId":"ulid\|null","error":null}` | 永続。次回実行時に `running` 残留を検知したら前回クラッシュとして通知 |
+| `run:state` | `{"runId":"ulid","status":"running\|posted\|no_topic\|failed\|dry_run","startedAt":"ISO8601","articleId":"ulid\|null","error":null,"dryRun":true\|false}` | 永続。次回実行時に `running` 残留を検知したら前回クラッシュとして通知 |
 | `seen:url:<sha256(normalizedUrl)>` | `{"title":"...","source":"prtimes","firstSeenAt":"ISO8601"}` | TTL **30 日**。期限切れは再投稿可能になる（許容） |
-| `dl:<ulid>` | Webhook 送信に失敗した記事ペイロード全文 | デッドレター。手動再送ツールは Phase 4 以降の拡張 |
+| `dl:<ulid>` | Webhook 送信に失敗した記事ペイロード全文と R2 キー | デッドレター。既存 R2 オブジェクトの再署名による手動再送のみ |
+| `run:metrics:<runId>` | トークン使用量、再生成回数・理由、FLUX 呼出回数、素材圧縮率 | 実行ごとに一意。本文・秘密情報・署名付き URL は保存しない |
 
 ### 3.4 クローリングと重複排除の仕様
 
@@ -230,7 +231,7 @@ NEWS_SOURCES_JSON = '[{"name":"prtimes","url":"https://prtimes.jp/index.rdf"},{"
 2. **語数**: 800〜1,500 words（note の英語記事として実用的な分量）
 3. **通貨併記**: 金額は必ず日本円と USD 併記（為替レートは本文中で「as of <収集日>」と明記、概算でよい）
 4. **固有名詞の噛み砕き**: 地名・施設名・制度名には初出時に英語の簡潔な説明を括弧付きで（例: *Goshuin — a calligraphy stamp given at temples and shrines*）。ひらがな併記は不要（英語読者向け）
-5. **参考元 URL の明記**: 記事末尾に `Sources:` セクションで原 URL 一覧（必ず掲載。リンク切れ時の信用維持のためタイトル併記）
+5. **参考元 URL の明記**: 記事末尾の `Sources:` セクションと `sources` はコードで付与する。LLM には生成させず、許可した原 URL とタイトルのみを使用
 6. **文体**: 第二人称不使用、SEO 意識の H2/H3 見出し構造（本文は Markdown。note 貼り付け時に見出し・太字が変換される簡易 Markdown で記述）
 7. **JSON 出力スキーマ厳密遵守**（下記）。余計な前置き・後書き禁止
 
@@ -258,11 +259,11 @@ NEWS_SOURCES_JSON = '[{"name":"prtimes","url":"https://prtimes.jp/index.rdf"},{"
 }
 ```
 
-**検証とリトライ**: 生成後に `schema.ts` の Zod スキーマで検証。失敗時はエラー内容をフィードバックして最大 2 回リトライ（`MAX_LLM_RETRIES=2`）。それでも失敗なら `run:state = failed` + 通知。連続失敗 3 回で LLM 呼び出し自体をスキップするサーキットブレーカーは Phase 4 以降の拡張。
+**検証とリトライ**: 生成後に `schema.ts` の Zod スキーマで検証。失敗時は最大 2 回リトライ（`MAX_LLM_RETRIES=2`）。構造エラーは不正 JSON・短い検証エラー・許可 URL/タイトル/重要数値だけを送り、内容不足は圧縮済み素材を送る。元素材全文は再送せず、新しい事実・URL・数値の追加を禁止する。`max_tokens` はデフォルト 3200 とし、ID・meta・Sources はコードで付与する。トークン使用量と再生成理由を `run:metrics:<runId>` に記録する。それでも失敗なら `run:state = failed` + 通知。連続失敗 3 回で LLM 呼び出し自体をスキップするサーキットブレーカーは Phase 4 以降の拡張。
 
 ### 3.6 画像生成とローカルへの受け渡し
 
-- **生成**: `AI.run(IMAGE_MODEL, { prompt: imagePrompt })` → PNG バイナリ
+- **生成**: `AI.run(IMAGE_MODEL, { prompt: imagePrompt })` → PNG バイナリ。生成成功は 1 記事 1 回。FLUX 呼出失敗・画像未取得の場合だけ 1 回再試行（合計最大 2 回）し、変換失敗・Webhook 再送・受信再試行・Playwright 失敗では再生成しない
 - **変換・圧縮**: `sharp`(WASM 版、Workers 対応) で 1024×576 へリサイズ、JPEG q80 へ変換。**目標 300KB 以下**。超過時は q70 → 960×540 と段階的に下げる
 - **アップロード**: R2 キー `images/YYYY/MM/DD/<ulid>.jpg`。**バケットは非公開**とし、署名付き URL（`r2.createPresignedUrl`、**TTL 3600 秒**）を発行してペイロードに含める
 - **受け渡し方式の決定**: **R2 経由（presigned URL）を採用**。Base64 直送は採用しない — 理由: ① Worker のペイロード組み立てメモリ圧力 ② Tunnel 経由の大ボディは切断リスク ③ 再送時の再送コスト。Webhook ペイロードには画像のメタ情報のみ（`r2Key`, `url`, `width`, `height`, `bytes`）を含め、本文+画像メタ合計 **1MB 以下**を強制（超過時は即 `run:state = failed`）
@@ -271,7 +272,8 @@ NEWS_SOURCES_JSON = '[{"name":"prtimes","url":"https://prtimes.jp/index.rdf"},{"
 ### 3.7 Webhook POST 仕様（Workers → ローカル）
 
 - `fetch(LOCAL_WEBHOOK_URL, { method: "POST", headers: { "Content-Type": "application/json", "X-Webhook-Secret": LOCAL_WEBHOOK_SECRET, "X-Article-Id": id }, body, signal: AbortSignal.timeout(30_000) })`
-- 200 以外・タイムアウト・接続失敗 → 最大 2 回リトライ（指数バックオフ 10s, 60s）。全滅なら `dl:<id>` にデッドレター保存 + 通知
+- 再送・人手再送でも同一 `X-Article-Id` を維持する
+- 200 以外・タイムアウト・接続失敗 → 最大 2 回リトライ（指数バックオフ 10s, 60s）。全滅なら記事ペイロードと R2 キーを `dl:<id>` に保存 + 通知。手動再送は既存 R2 オブジェクトの再署名のみで、記事・画像を再生成しない
 
 ---
 
@@ -316,6 +318,7 @@ NEWS_SOURCES_JSON = '[{"name":"prtimes","url":"https://prtimes.jp/index.rdf"},{"
 - 書き込み: `<ulid>.tmp` に書き → `rename` で原子移動
 - ステータス遷移: `queue/` → 成功時 `posted/YYYY-MM/` へ移動 / 失敗時 `failed/` へ移動（JSON に `{"error": {...}, "screenshot": "..."}` を追記）
 - **二重起動防止**: 起動時に `data/.lock/` を `mkdir`（既存なら stale 判定: 内の `pid` ファイルのプロセス存在確認。生存なら exit 2）し、終了時に削除
+- **受信冪等性**: 同じロック配下で `queue/`・`posted/`・`failed/` を確認し、重複判定・画像保存・キュー投入を原子的に行う。`posted/` は絶対に再キューせず、`failed/` は `npm run recover -- <ulid>` の明示操作でのみ再キューする
 
 ### 4.3 初回手動ログイン（`npm run auth`）
 
@@ -366,6 +369,7 @@ export const SELECTORS = {
 | 自動リトライ禁止 | `post.ts` 内にリトライループを書かない。失敗 = 終了 + 通知 |
 | 二重起動防止 | `data/.lock/` mkdir 排他 + stale PID 判定 |
 | 単発 1 件のみ | `npm run post` は必ず 1 件で終了（複数件一括は将来の拡張でロック前提にする） |
+| 検証モード | `DRY_RUN=true` では note 遷移・Webhook 送信・キュー投入・seen URL 登録・R2 保存を行わない。トークンと状態遷移は一意な KV キーへ記録する |
 
 ---
 
@@ -393,7 +397,7 @@ export const SELECTORS = {
 | 状況 | 検知方法 | 振る舞い |
 |---|---|---|
 | LLM が不正 JSON を返す | Zod 検証 | 最大 2 回リトライ → 失敗で `WORKER_RUN_FAILED` |
-| FLUX 画像生成失敗 | HTTP 非 200 | 1 回リトライ。ダメならテキストのみで投稿しない（画像なし投稿は Phase 3 では行わない方針） |
+| FLUX 画像生成失敗 | 呼出例外・画像未取得 | 画像取得に失敗した場合だけ 1 回リトライ（合計最大 2 回）。生成後の変換失敗では再生成しない。ダメならテキストのみで投稿しない |
 | Tunnel 不通 | fetch 例外/タイムアウト | リトライ 2 回 → `dl:*` 保存 → `DEAD_LETTER_CREATED` |
 | ローカル画像ダウンロード失敗 | 15s タイムアウト | 502 返却（Worker 側がリトライ・デッドレター化） |
 | note.com レイアウト変更 | セレクタ not found timeout | `POST_FAILED` + screenshot。selectors.ts 改修タスク化 |

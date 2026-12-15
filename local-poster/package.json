@@ -9,9 +9,11 @@
     "dev": "tsx watch src/server.ts",
     "lint": "eslint src test",
     "post": "tsx src/poster/post.ts",
+    "recover": "tsx src/queue/recover.ts",
     "start": "tsx src/server.ts",
     "test": "vitest run",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "validate": "vitest run test/post.test.ts -t \"dry-run mode\" --reporter=verbose"
   },
   "dependencies": {
     "@hono/node-server": "^2.1.3",

@@ -2,7 +2,8 @@ import { Hono } from "hono";
 import { z } from "zod";
 import type { AppConfig } from "../config";
 import { notify } from "../notify/notify";
-import { enqueueArticle, saveDownloadedImage } from "../queue/store";
+import { LockHeldError } from "../queue/lock";
+import { receiveArticle } from "../queue/store";
 import { articleWebhookSchema } from "./article.schema";
 import { webhookAuth } from "./auth";
 
@@ -20,17 +21,15 @@ interface RouteDependencies {
   receivedAt?: () => string;
 }
 
-async function downloadImage(
-  dataDir: string,
-  id: string,
+async function fetchImage(
   image: { url: string; bytes: number },
   fetchImpl: typeof fetch,
-): Promise<void> {
+): Promise<Uint8Array> {
   let response: Response;
   try {
     response = await fetchImpl(image.url, { signal: AbortSignal.timeout(15_000) });
   } catch (error) {
-    throw new ImageDownloadError(`Image request failed: ${String(error)}`);
+    throw new ImageDownloadError(`Image request failed: ${error instanceof Error ? error.name : "Error"}`);
   }
   if (!response.ok) throw new ImageDownloadError(`Image request returned HTTP ${response.status}`);
   const length = Number(response.headers.get("content-length") ?? 0);
@@ -41,7 +40,7 @@ async function downloadImage(
   if (bytes[0] !== 0xff || bytes[1] !== 0xd8 || bytes[2] !== 0xff) {
     throw new ImageDownloadError("Downloaded file is not a JPEG");
   }
-  await saveDownloadedImage(dataDir, id, bytes);
+  return bytes;
 }
 
 export function createApp(config: AppConfig, dependencies: RouteDependencies = {}) {
@@ -64,33 +63,43 @@ export function createApp(config: AppConfig, dependencies: RouteDependencies = {
       }, 400);
     }
 
+    if (config.dryRun) {
+      return context.json({ ok: true, queuedAs: idResult.data, dryRun: true }, 200);
+    }
+
     try {
-      await downloadImage(config.dataDir, idResult.data, result.data.image, fetchImpl);
+      const receipt = await receiveArticle(
+        config.dataDir,
+        idResult.data,
+        result.data,
+        () => fetchImage(result.data.image, fetchImpl),
+        dependencies.receivedAt?.(),
+      );
+      if (receipt.entry) {
+        void notify(config.notifyWebhookUrl, {
+          code: "ARTICLE_RECEIVED",
+          level: "info",
+          articleId: receipt.entry.id,
+          reason: receipt.entry.article.title,
+          nextAction: "Run npm run post or wait for the hourly launchd job.",
+        });
+      }
+      return receipt.entry
+        ? context.json({ ok: true, queuedAs: idResult.data }, 200)
+        : context.json({ ok: true, queuedAs: idResult.data, duplicate: true, status: receipt.status }, 200);
     } catch (error) {
       if (error instanceof ImageDownloadError) {
         return context.json({ ok: false, error: "IMAGE_DOWNLOAD" }, 502);
       }
+      if (error instanceof LockHeldError) {
+        return context.json({ ok: false, error: "LOCKED" }, 409);
+      }
       throw error;
     }
-
-    const entry = await enqueueArticle(
-      config.dataDir,
-      idResult.data,
-      result.data,
-      dependencies.receivedAt?.(),
-    );
-    void notify(config.notifyWebhookUrl, {
-      code: "ARTICLE_RECEIVED",
-      level: "info",
-      articleId: entry.id,
-      reason: entry.article.title,
-      nextAction: "Run npm run post or wait for the hourly launchd job.",
-    });
-    return context.json({ ok: true, queuedAs: entry.id }, 200);
   });
 
-  app.onError((error, context) => {
-    console.error("Webhook request failed", error);
+  app.onError((_error, context) => {
+    console.error("Webhook request failed");
     return context.json({ ok: false, error: "INTERNAL_ERROR" }, 500);
   });
   return app;

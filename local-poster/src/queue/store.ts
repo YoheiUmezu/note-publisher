@@ -1,9 +1,10 @@
 import { createHash } from "node:crypto";
-import { mkdir, readFile, readdir, rename, rm, writeFile } from "node:fs/promises";
+import { access, mkdir, readFile, readdir, rename, rm, writeFile } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import { z } from "zod";
 import { articleWebhookSchema } from "../webhook/article.schema";
 import type { ArticleWebhook } from "../webhook/article.schema";
+import { acquireLock } from "./lock";
 
 const ULID_PATTERN = /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/u;
 
@@ -21,6 +22,7 @@ export const queuedArticleSchema = articleWebhookSchema.extend({
 });
 
 export type QueuedArticle = z.infer<typeof queuedArticleSchema>;
+export type ReceiptStatus = "queued" | "posted" | "failed";
 
 export function queueFilename(id: string, topicUrl: string): string {
   if (!ULID_PATTERN.test(id)) throw new Error("Invalid article ULID");
@@ -43,6 +45,31 @@ async function writeJsonAtomic(path: string, id: string, value: unknown): Promis
   const temporaryPath = join(dirname(path), `${id}.tmp`);
   await writeFile(temporaryPath, `${JSON.stringify(value, null, 2)}\n`, { mode: 0o600 });
   await rename(temporaryPath, path);
+}
+
+async function directoryContains(directory: string, filename: string): Promise<boolean> {
+  try {
+    return (await readdir(directory)).includes(filename);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return false;
+    throw error;
+  }
+}
+
+export async function findReceipt(dataDir: string, id: string, topicUrl: string): Promise<ReceiptStatus | null> {
+  const filename = queueFilename(id, topicUrl);
+  if (await directoryContains(join(dataDir, "articles", "queue"), filename)) return "queued";
+  if (await directoryContains(join(dataDir, "articles", "failed"), filename)) return "failed";
+  const postedDir = join(dataDir, "articles", "posted");
+  try {
+    const months = await readdir(postedDir, { withFileTypes: true });
+    for (const month of months) {
+      if (month.isDirectory() && await directoryContains(join(postedDir, month.name), filename)) return "posted";
+    }
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+  }
+  return null;
 }
 
 export async function saveDownloadedImage(
@@ -74,6 +101,57 @@ export async function enqueueArticle(
   const filename = queueFilename(id, payload.meta.topicUrl);
   await writeJsonAtomic(join(dataDir, "articles", "queue", filename), id, entry);
   return entry;
+}
+
+export async function receiveArticle(
+  dataDir: string,
+  id: string,
+  payload: ArticleWebhook,
+  loadImage: () => Promise<Uint8Array>,
+  receivedAt = new Date().toISOString(),
+): Promise<{ status: ReceiptStatus; entry: QueuedArticle | null }> {
+  await ensureDataDirectories(dataDir);
+  const lock = await acquireLock(dataDir);
+  try {
+    const existing = await findReceipt(dataDir, id, payload.meta.topicUrl);
+    if (existing) return { status: existing, entry: null };
+    const bytes = await loadImage();
+    await saveDownloadedImage(dataDir, id, bytes);
+    try {
+      const entry = await enqueueArticle(dataDir, id, payload, receivedAt);
+      return { status: "queued", entry };
+    } catch (error) {
+      await rm(join(dataDir, "images", `${id}.jpg`), { force: true });
+      throw error;
+    }
+  } finally {
+    await lock.release();
+  }
+}
+
+export async function recoverFailedArticle(dataDir: string, id: string): Promise<string> {
+  if (!ULID_PATTERN.test(id)) throw new Error("Invalid article ULID");
+  const lock = await acquireLock(dataDir);
+  try {
+    const failedDir = join(dataDir, "articles", "failed");
+    const filenames = await readdir(failedDir).catch((error) => {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];
+      throw error;
+    });
+    const filename = filenames.find((name) => name.startsWith(`${id}__`) && name.endsWith(".json"));
+    if (!filename) throw new Error("Failed article not found; posted articles cannot be requeued");
+    const source = join(failedDir, filename);
+    const parsed = queuedArticleSchema.parse(JSON.parse(await readFile(source, "utf8")));
+    await access(join(dataDir, parsed.image.localPath));
+    const entry = { ...parsed };
+    delete entry.failure;
+    const destination = join(dataDir, "articles", "queue", filename);
+    await writeJsonAtomic(destination, id, entry);
+    await rm(source);
+    return destination;
+  } finally {
+    await lock.release();
+  }
 }
 
 export async function peekNextArticle(dataDir: string): Promise<{ entry: QueuedArticle; path: string } | null> {

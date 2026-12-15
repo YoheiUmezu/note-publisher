@@ -3,7 +3,7 @@ import { mkdir, readdir, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { acquireLock, LockHeldError } from "../src/queue/lock";
-import { enqueueArticle, markFailed, markPosted, peekNextArticle, queueFilename, saveDownloadedImage } from "../src/queue/store";
+import { enqueueArticle, markFailed, markPosted, peekNextArticle, queueFilename, recoverFailedArticle, saveDownloadedImage } from "../src/queue/store";
 import { articleId, jpegBytes, validPayload } from "./fixtures";
 
 let dataDir: string;
@@ -35,6 +35,22 @@ describe("queue store", () => {
     await markFailed(dataDir, entry, queued?.path ?? "", new Error("selector missing"), "screenshots/error.png");
     expect(await peekNextArticle(dataDir)).toBeNull();
     expect(await readdir(join(dataDir, "articles", "failed"))).toHaveLength(1);
+  });
+
+  it("requeues failed articles only through explicit recovery", async () => {
+    await saveDownloadedImage(dataDir, articleId, jpegBytes);
+    const entry = await enqueueArticle(dataDir, articleId, validPayload);
+    const queued = await peekNextArticle(dataDir);
+    await markFailed(dataDir, entry, queued?.path ?? "", new Error("selector missing"), "screenshots/error.png");
+    await recoverFailedArticle(dataDir, articleId);
+    const recovered = await peekNextArticle(dataDir);
+    expect(recovered?.entry.id).toBe(articleId);
+    expect(recovered?.entry.failure).toBeUndefined();
+    expect(await readdir(join(dataDir, "articles", "failed"))).toEqual([]);
+  });
+
+  it("does not recover an article that is not in failed", async () => {
+    await expect(recoverFailedArticle(dataDir, articleId)).rejects.toThrow("Failed article not found");
   });
 
   it("prevents concurrent poster processes and releases the lock", async () => {

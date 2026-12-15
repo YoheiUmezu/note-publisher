@@ -16,6 +16,7 @@
     "lint": "eslint .",
     "test": "npm run test --workspaces --if-present",
     "typecheck": "npm run typecheck --workspaces --if-present",
+    "validate": "npm run validate --workspace worker && npm run validate --workspace local-poster",
     "auth": "npm run auth --workspace local-poster",
     "post": "npm run post --workspace local-poster"
   },
