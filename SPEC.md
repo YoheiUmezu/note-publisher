@@ -223,6 +223,15 @@ NEWS_SOURCES_JSON = '[{"name":"prtimes","url":"https://prtimes.jp/index.rdf"},{"
 
 ### 3.5 英語記事生成プロンプトの要件
 
+**編集ブランド**: 独立系エディトリアルメディア `JAPAN, THROUGH HER`（Japan, seen through a woman's eyes）として、日本在住の女性編集者の視点で英語記事を作成する。読者は欧米・豪州および英語圏東南アジアの 28〜40 歳女性で、slow beauty・quiet luxury・スキンケア・日常の美学に関心を持つ。観光客向けの紹介や日本マニア向けの内容にはしない。
+
+- 4 カテゴリー（BEAUTY & THE JAPANESE WAY / STYLE & AESTHETICS / CULTURE & TRADITIONS / EVERYDAY JAPAN）を記事の切り口とし、JSON 項目は追加しない
+- 上品で静かな英語、短い文と余白のある段落、格調ある H2/H3 を使う
+- 事実と考察を区別し、日本人女性の一般化・日本の美化・架空の人物や体験談を禁止する
+- 絵文字・派手な装飾・煽り・感嘆符、富士山・桜・鳥居などの観光パンフレット的な定型表現を避ける
+- 日本の概念は初出時にローマ字（漢字）と短い英語説明を添える。不明な事実は推測せず `requires verification` と記す
+- 英語記事のみ生成し、日本語版や過去記事全文は出力しない
+
 **呼び出し**: `AI.run(LLM_MODEL, { messages, response_format: { type: "json_schema", json_schema: {...} } })`（JSON mode）。structured output をサポートしない場合のフォールバックとして「出力を ```json フェンスのみで返す」指示 + `extractJson()` パーサを実装しておく。
 
 **システムプロンプトに必ず含める要件**（`generator/prompt.ts` に定数化）:
@@ -230,9 +239,9 @@ NEWS_SOURCES_JSON = '[{"name":"prtimes","url":"https://prtimes.jp/index.rdf"},{"
 1. **結論ファースト**: 第 1 段落に "Bottom line / TL;DR"（2〜3 文）で結論と読者への意味を明示
 2. **語数**: 800〜1,500 words（note の英語記事として実用的な分量）
 3. **通貨併記**: 金額は必ず日本円と USD 併記（為替レートは本文中で「as of <収集日>」と明記、概算でよい）
-4. **固有名詞の噛み砕き**: 地名・施設名・制度名には初出時に英語の簡潔な説明を括弧付きで（例: *Goshuin — a calligraphy stamp given at temples and shrines*）。ひらがな併記は不要（英語読者向け）
+4. **固有名詞の噛み砕き**: 地名・施設名・制度名には初出時に英語の簡潔な説明を付ける。日本の美容・文化概念はローマ字（漢字）と一文の英語説明を添える
 5. **参考元 URL の明記**: 記事末尾の `Sources:` セクションと `sources` はコードで付与する。LLM には生成させず、許可した原 URL とタイトルのみを使用
-6. **文体**: 第二人称不使用、SEO 意識の H2/H3 見出し構造（本文は Markdown。note 貼り付け時に見出し・太字が変換される簡易 Markdown で記述）
+6. **文体**: 第二人称不使用。JAPAN, THROUGH HER の静かなエディトリアル調、短い文・余白のある段落・格調ある H2/H3 見出し構造（本文は Markdown）
 7. **JSON 出力スキーマ厳密遵守**（下記）。余計な前置き・後書き禁止
 
 **出力 JSON スキーマ**（`generator/schema.ts` が単一情報源。ローカル側の受信スキーマと同じものを shared にしない — 両者は別パッケージであり、バージョン `version: "1"` で互換性を管理する）:
