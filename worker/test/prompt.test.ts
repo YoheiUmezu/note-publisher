@@ -1,8 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { estimateTokens } from "../src/generator/material";
 import { buildUserPrompt, EYECATCH_IMAGE_PROMPT, OUTPUT_REQUIREMENTS, REPAIR_SYSTEM_PROMPT, SYSTEM_PROMPT } from "../src/generator/prompt";
-import { articleJsonSchema } from "../src/generator/schema";
-import { topic, validAiArticle, validArticle } from "./fixtures";
+import { topic, validArticle, validMarkdownArticle } from "./fixtures";
 import { completeArticle } from "../src/generator/article";
 import { compressTopic } from "../src/generator/material";
 
@@ -35,13 +34,12 @@ describe("JAPAN, THROUGH HER editorial prompt", () => {
     expect(REPAIR_SYSTEM_PROMPT).toContain("Do not add facts, URLs, titles, dates, prices, or numbers");
   });
 
-  it("keeps a bounded fixed prompt and the existing JSON contract", () => {
+  it("keeps a bounded fixed prompt and requires Markdown instead of JSON mode", () => {
     expect(estimateTokens(SYSTEM_PROMPT)).toBeLessThan(700);
-    expect(Object.keys(articleJsonSchema.properties)).toEqual(["article"]);
-    expect(articleJsonSchema.properties.article.properties).not.toHaveProperty("category");
-    expect(articleJsonSchema.properties.article.properties.lead).toEqual({ type: "string", minLength: 1 });
-    expect(articleJsonSchema.properties.article.properties.bodyMarkdown.minLength).toBe(3000);
-    expect(articleJsonSchema.properties.article.properties.bodyMarkdown.maxLength).toBe(14000);
+    expect(SYSTEM_PROMPT).toContain("Return only the Markdown article body");
+    expect(SYSTEM_PROMPT).toContain("No JSON, code fences, H1 title, hashtags, or Sources section");
+    expect(SYSTEM_PROMPT).toContain("Do not add a category field");
+    expect(OUTPUT_REQUIREMENTS.markdown).toContain("No JSON");
   });
 
   it("uses the fixed eyecatch prompt without asking the article LLM to invent one", () => {
@@ -52,7 +50,7 @@ describe("JAPAN, THROUGH HER editorial prompt", () => {
     expect(EYECATCH_IMAGE_PROMPT).toContain("no newspaper, no documents, no calligraphy");
     expect(EYECATCH_IMAGE_PROMPT).toContain("No face, no text, no letters, no logo");
     expect(SYSTEM_PROMPT).not.toContain("imagePrompt:");
-    const completed = completeArticle(validAiArticle, topic, validArticle.id, validArticle.generatedAt);
+    const completed = completeArticle(validMarkdownArticle, topic, validArticle.id, validArticle.generatedAt);
     expect(completed.imagePrompt).toBe(EYECATCH_IMAGE_PROMPT);
   });
 

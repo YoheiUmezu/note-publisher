@@ -5,7 +5,7 @@ import { compressTopic } from "../src/generator/material";
 import { runPipeline } from "../src/pipeline/orchestrator";
 import type { PipelineDependencies } from "../src/pipeline/orchestrator";
 import type { RunMetrics, RunState, Topic } from "../src/types";
-import { topic, validAiArticle } from "./fixtures";
+import { topic, validMarkdown } from "./fixtures";
 
 vi.mock("../src/generator/image", () => ({ generateImage: vi.fn() }));
 
@@ -31,7 +31,7 @@ function validationEnvironment() {
   const ai = {
     run: vi.fn()
       .mockResolvedValueOnce({ response: "{}", usage: { prompt_tokens: 400, completion_tokens: 100 } })
-      .mockResolvedValueOnce({ response: JSON.stringify(validAiArticle), usage: { prompt_tokens: 500, completion_tokens: 1500 } }),
+      .mockResolvedValueOnce({ response: validMarkdown, usage: { prompt_tokens: 500, completion_tokens: 1500 } }),
   };
   const env = {
     AI: ai,
