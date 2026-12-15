@@ -124,10 +124,11 @@ npm run recover --workspace local-poster -- <article-ulid>
 
 - 記事モデルは `@cf/meta/llama-3.3-70b-instruct-fp8-fast` を使用
 - FLUX Schnell へは `prompt` と `steps` だけを渡し、サイズは生成後の中央 crop とリサイズで調整
-- JSON Schema に xgrammar 非対応の alternation を使わず、リード形式は Zod で検証
+- 記事 LLM には JSON mode を使わず、リードと Markdown 本文だけを生成させる
+- タイトル・ハッシュタグ・読了時間・Sources・最終 JSON はコードで組み立てる
 - 本文は見出し数・段落数・語数・繰り返しを検証し、語数を満たすだけのキーワード繰り返し記事は送信しない
 
-実API検証では FLUX の1回生成と JPEG 変換を確認済みです。一方、Llama JSON Mode の長文生成は最大2回修復後も編集構成を安定して満たせず、失敗時は通知して停止します。不正な記事を下書きへ送信しないことを優先します。
+実API検証では FLUX の1回生成と JPEG 変換を確認済みです。一方、Llama の長文生成は JSON mode を使わない Markdown 方式でも最大2回修復後に編集構成を安定して満たせず、失敗時は通知して停止します。不正な記事を下書きへ送信しないことを優先します。
 
 ## 運用上の注意
 

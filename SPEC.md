@@ -25,7 +25,7 @@
 
 | 領域 | 選定 | 理由 |
 |---|---|---|
-| 記事生成 LLM | **Cloudflare Workers AI `@cf/meta/llama-3.3-70b-instruct-fp8-fast`（JSON mode）** | Workers 内完結で外部 API 呼び出し・シークレット管理・レイテンシの問題を回避。フォールバックは将来の拡張として Gemini API を `LLM_PROVIDER` env で切替可能な構造にする（Phase 3 実装時点では Workers AI のみ） |
+| 記事生成 LLM | **Cloudflare Workers AI `@cf/meta/llama-3.3-70b-instruct-fp8-fast`（Markdown 出力）** | Workers 内完結で外部 API 呼び出し・シークレット管理・レイテンシの問題を回避。フォールバックは将来の拡張として Gemini API を `LLM_PROVIDER` env で切替可能な構造にする（Phase 3 実装時点では Workers AI のみ） |
 | 画像生成 | **Workers AI `@cf/black-forest-labs/flux-1-schnell`** | 高速・低コスト。出力 1024×576（16:9）で note 見出し画像に適する |
 | 一時画像保管 | **Cloudflare R2** | Base64 直送の 4〜6MB 制約を回避。署名付き URL（TTL 1 時間）でローカルへ受け渡し |
 | ローカル Webhook サーバー | **Hono（Node.js 22 / TypeScript）** | 軽量、Zod 連携が素直、型安全 |
@@ -64,7 +64,7 @@
 1. `T+0s` Cron Trigger 発火 → `run:state` に `running` を書き込み（前回 `running` のままなら異常検知して通知）
 2. `T+10s` RSS/Reddit を並列 fetch（`Promise.allSettled`）、URL 正規化・ハッシュ化して `seen:url:*` と照合
 3. `T+20s` 未処理ネタが 0 件 → 正常終了（`lastStatus: "NO_TOPIC"`）。1 件選定（スコアリングは Phase 3 で実装、初期は最新 1 件を採用）
-4. `T+30s` LLM で記事生成（JSON mode。スキーマ不整合なら最大 2 回リトライ）
+4. `T+30s` LLM で Markdown 本文を生成し、Zod 検証後にコードで最終 JSON を組み立てる（不整合なら最大 2 回リトライ）
 5. `T+2min` FLUX で画像生成 → 1024×576 JPEG（品質 80、目標 300KB 以下）に変換 → R2 へ `images/YYYY/MM/DD/<ulid>.jpg` で PUT。公開はしない（presigned URL 発行）
 6. `T+3min` ローカル Webhook へ POST（ペイロード全体 1MB 以下に抑える、画像は URL 参照のみ）。成功(200)で `run:state` を `posted` に更新
 7. ローカル側で Hono が受信 → キュー保存 → **即時レスポンス 200**（投稿処理は非同期的に行わない。Playwright 実行は別プロセス `npm run post` を手動/別 cron で起動する設計 ※）
@@ -232,7 +232,7 @@ NEWS_SOURCES_JSON = '[{"name":"prtimes","url":"https://prtimes.jp/index.rdf"},{"
 - 日本の概念は初出時にローマ字（漢字）と短い英語説明を添える。不明な事実は推測せず `requires verification` と記す
 - 英語記事のみ生成し、日本語版や過去記事全文は出力しない
 
-**呼び出し**: `AI.run(LLM_MODEL, { messages, response_format: { type: "json_schema", json_schema: {...} } })`（JSON mode）。structured output をサポートしない場合のフォールバックとして「出力を ```json フェンスのみで返す」指示 + `extractJson()` パーサを実装しておく。
+**呼び出し**: `AI.run(LLM_MODEL, { messages, max_tokens, temperature: 0.1 })` とし、JSON mode は使わない。LLM にはリードと Markdown 本文だけを生成させ、タイトル・ハッシュタグ・読了時間・ID・meta・Sources・imagePrompt・最終 JSON をコードで組み立てる。
 
 **システムプロンプトに必ず含める要件**（`generator/prompt.ts` に定数化）:
 
@@ -242,7 +242,7 @@ NEWS_SOURCES_JSON = '[{"name":"prtimes","url":"https://prtimes.jp/index.rdf"},{"
 4. **固有名詞の噛み砕き**: 地名・施設名・制度名には初出時に英語の簡潔な説明を付ける。日本の美容・文化概念はローマ字（漢字）と一文の英語説明を添える
 5. **参考元 URL の明記**: 記事末尾の `Sources:` セクションと `sources` はコードで付与する。LLM には生成させず、許可した原 URL とタイトルのみを使用
 6. **文体**: 第二人称不使用。JAPAN, THROUGH HER の静かなエディトリアル調、短い文・余白のある段落・格調ある H2/H3 見出し構造（本文は Markdown）
-7. **JSON 出力スキーマ厳密遵守**（下記）。余計な前置き・後書き禁止
+7. **Markdown 出力厳密遵守**。JSON・コードフェンス・H1 タイトル・ハッシュタグ・Sources を出力させず、最終 JSON は下記スキーマへコードで適合させる
 
 **出力 JSON スキーマ**（`generator/schema.ts` が単一情報源。ローカル側の受信スキーマと同じものを shared にしない — 両者は別パッケージであり、バージョン `version: "1"` で互換性を管理する）:
 
@@ -268,7 +268,7 @@ NEWS_SOURCES_JSON = '[{"name":"prtimes","url":"https://prtimes.jp/index.rdf"},{"
 }
 ```
 
-**検証とリトライ**: 生成後に `schema.ts` の Zod スキーマで検証。失敗時は最大 2 回リトライ（`MAX_LLM_RETRIES=2`）。構造エラーは不正 JSON・短い検証エラー・許可 URL/タイトル/重要数値だけを送り、内容不足は圧縮済み素材から再構成する。元素材全文や内容修復前の長文は再送せず、新しい事実・URL・数値の追加を禁止する。本文は 4 つの H2 と各 2 段落を基本とし、見出し数・長さ・段落数・語数・繰り返しを Zod で検証する。`temperature=0.1`、`max_tokens` はデフォルト 3200 とし、ID・meta・Sources・imagePrompt はコードで付与する。xgrammar 非対応の alternation を JSON Schema に使わず、リード形式は Zod と正規化で検証する。トークン使用量と再生成理由を `run:metrics:<runId>` に記録する。それでも失敗なら `run:state = failed` + 通知し、記事を送信しない。連続失敗 3 回で LLM 呼び出し自体をスキップするサーキットブレーカーは Phase 4 以降の拡張。
+**検証とリトライ**: 生成後に `schema.ts` の Zod スキーマで検証。失敗時は最大 2 回リトライ（`MAX_LLM_RETRIES=2`）。構造エラーは不正 Markdown・短い検証エラー・許可 URL/タイトル/重要数値だけを送り、内容不足は圧縮済み素材から再構成する。元素材全文や内容修復前の長文は再送せず、新しい事実・URL・数値の追加を禁止する。本文は 4 つの H2 と各 2 段落を基本とし、見出し数・長さ・段落数・語数・繰り返しを Zod で検証する。`temperature=0.1`、`max_tokens` はデフォルト 3200 とし、ID・meta・Sources・imagePrompt はコードで付与する。リード形式は Zod と正規化で検証する。トークン使用量と再生成理由を `run:metrics:<runId>` に記録する。それでも失敗なら `run:state = failed` + 通知し、記事を送信しない。連続失敗 3 回で LLM 呼び出し自体をスキップするサーキットブレーカーは Phase 4 以降の拡張。
 
 ### 3.6 画像生成とローカルへの受け渡し
 

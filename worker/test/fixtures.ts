@@ -1,5 +1,5 @@
 import type { GeneratedArticle, ImageAsset, Topic } from "../src/types";
-import type { AiArticle } from "../src/generator/schema";
+import type { MarkdownArticle } from "../src/generator/schema";
 import { EYECATCH_IMAGE_PROMPT } from "../src/generator/prompt";
 
 export const topic: Topic = {
@@ -43,15 +43,12 @@ export const validArticle: GeneratedArticle = {
   },
 };
 
-export const validAiArticle: AiArticle = {
-  article: {
-    title: validArticle.article.title,
-    lead: validArticle.article.lead,
-    bodyMarkdown: validArticle.article.bodyMarkdown.split("\n\n## Sources:")[0] ?? "",
-    hashtags: validArticle.article.hashtags,
-    estimatedReadMinutes: validArticle.article.estimatedReadMinutes,
-  },
+export const validMarkdownArticle: MarkdownArticle = {
+  lead: validArticle.article.lead,
+  bodyMarkdown: validArticle.article.bodyMarkdown.split("\n\n## Sources:")[0] ?? "",
 };
+
+export const validMarkdown = `${validMarkdownArticle.lead}\n\n${validMarkdownArticle.bodyMarkdown}`;
 
 export const imageAsset: ImageAsset = {
   r2Key: "images/2026/12/07/01ARZ3NDEKTSV4RRFFQ69G5FAV.jpg",
