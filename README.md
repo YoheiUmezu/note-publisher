@@ -2,6 +2,8 @@
 
 日本の一次情報から英語記事とアイキャッチ画像を生成し、note.com に**下書きだけ**を保存するモノレポです。公開操作は実装していません。
 
+記事は独立系エディトリアルメディア **JAPAN, THROUGH HER**（Japan, seen through a woman's eyes）の編集方針で生成します。日本在住の女性編集者の視点から、美容・美意識・文化・伝統・日常を、静かな英語で海外女性読者へ伝えます。プロンプトの単一情報源は `worker/src/generator/prompt.ts` です。
+
 ## 構成
 
 - `worker/`: Cloudflare Workers の日次 Cron、RSS/Reddit 収集、Workers AI、R2、Webhook 送信
