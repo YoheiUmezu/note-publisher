@@ -36,7 +36,17 @@ npm run auth
 npm run post
 ```
 
-`npm run auth` では note.com への手動ログイン後に Enter を押し、セッションを `data/auth.json` に保存します。`SESSION_EXPIRED` が通知されたら同じ手順で再認証します。`npm run post` はキュー先頭 1 件だけを処理し、空なら終了します。通常投稿が失敗した記事は `articles/failed/` へ移動し、自動再試行しません。セッション切れの記事だけはキューに残ります。
+`npm run auth` では note.com への手動ログイン後に Enter を押し、セッションを `data/auth.json` に保存します。`SESSION_EXPIRED` または `SESSION_REAUTH_FAILED` が通知されたら同じ手順で再認証します。`npm run post` はキュー先頭 1 件だけを処理し、空なら終了します。通常投稿が失敗した記事は `articles/failed/` へ移動し、自動再試行しません。セッション切れの記事だけはキューに残ります。
+
+### 自動再ログイン・1回再試行
+
+`.env` に `NOTE_AUTO_RELOGIN`、`NOTE_EMAIL`、`NOTE_PASSWORD` を設定すると、セッション切れ・認証状態の欠損/破損時に自動再ログインできます。認証情報は Git 管理外の `.env` にのみ設定し、コード・ログへは記録しません。
+
+- セッション切れ時は自動再ログイン後、同じキュー記事を1回だけ再試行
+- 2回目のセッション切れ、通常の投稿失敗では自動再試行しない
+- 自動ログイン失敗後は `SESSION_REAUTH_COOLDOWN_MINUTES` の間、自動ログインを停止
+- 2段階認証・CAPTCHA・認証情報不備時は `npm run auth` による手動復旧
+- 自動再ログイン成功時は `data/auth.json` を原子置換し、cooldown を解除
 
 **Phase 1 の実 DOM 検証は未実施です。** `src/poster/selectors.ts` は候補セレクタなので、実運用前に `npm run auth` でログインし、エディタ上でタイトル・本文・画像・タグ・下書き保存・公開キャンセルの各セレクタを確認してください。公開ダイアログが出た場合はキャンセルして失敗します。
 

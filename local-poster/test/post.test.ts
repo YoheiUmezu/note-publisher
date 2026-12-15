@@ -4,18 +4,24 @@ import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AppConfig } from "../src/config";
 import { runPost } from "../src/poster/post";
+import { SessionRecoveryError } from "../src/poster/auth";
 import { SessionExpiredError } from "../src/poster/session-guard";
 import { enqueueArticle, saveDownloadedImage } from "../src/queue/store";
 import { articleId, jpegBytes, validPayload } from "./fixtures";
 
 const mocks = vi.hoisted(() => ({
   createContext: vi.fn(),
+  reauthenticate: vi.fn(),
   fill: vi.fn(),
   save: vi.fn(),
   notify: vi.fn(),
 }));
 
-vi.mock("../src/poster/auth", () => ({ createAuthenticatedContext: mocks.createContext }));
+vi.mock("../src/poster/auth", async (importOriginal) => ({
+  ...await importOriginal<object>(),
+  createAuthenticatedContext: mocks.createContext,
+  reauthenticateWithCredentials: mocks.reauthenticate,
+}));
 vi.mock("../src/poster/fill", () => ({ fillArticle: mocks.fill, saveDraft: mocks.save }));
 vi.mock("../src/notify/notify", () => ({ notify: mocks.notify }));
 
@@ -35,6 +41,10 @@ beforeEach(async () => {
     dataDir,
     headless: true,
     dryRun: false,
+    autoRelogin: false,
+    noteEmail: "",
+    notePassword: "",
+    sessionReauthCooldownMinutes: 360,
     noteDraftOnly: true,
     enablePublishConfirm: "",
   };
@@ -53,8 +63,9 @@ beforeEach(async () => {
   mocks.createContext.mockReset();
   mocks.createContext.mockResolvedValue({
     browser: { close },
-    context: { newPage: vi.fn(async () => page) },
+    context: { newPage: vi.fn(async () => page), close: vi.fn(async () => {}) },
   });
+  mocks.reauthenticate.mockReset();
   mocks.fill.mockReset();
   mocks.save.mockReset();
   mocks.notify.mockReset();
@@ -85,6 +96,49 @@ describe("poster failure handling", () => {
     await expect(runPost(config)).resolves.toBe(3);
     expect(await readdir(join(dataDir, "articles", "queue"))).toHaveLength(1);
     expect(mocks.notify).toHaveBeenCalledWith("", expect.objectContaining({ code: "SESSION_EXPIRED" }));
+  });
+
+  it("reauthenticates and retries the same article once after session expiry", async () => {
+    config.autoRelogin = true;
+    mocks.fill.mockRejectedValueOnce(new SessionExpiredError()).mockResolvedValueOnce(undefined);
+    mocks.save.mockResolvedValue("https://editor.note.com/notes/n123/edit/");
+    const secondContext = { newPage: vi.fn(async () => page), close: vi.fn(async () => {}) };
+    mocks.reauthenticate.mockResolvedValue(secondContext);
+    await expect(runPost(config)).resolves.toBe(0);
+    expect(mocks.reauthenticate).toHaveBeenCalledTimes(1);
+    expect(mocks.fill).toHaveBeenCalledTimes(2);
+    expect(mocks.save).toHaveBeenCalledTimes(1);
+    expect(await readdir(join(dataDir, "articles", "posted", new Date().toISOString().slice(0, 7)))).toHaveLength(1);
+    expect(mocks.notify).toHaveBeenCalledWith("", expect.objectContaining({ code: "SESSION_REAUTH_SUCCEEDED" }));
+    expect(mocks.notify).toHaveBeenCalledWith("", expect.objectContaining({ code: "POST_DRAFT_SAVED" }));
+  });
+
+  it("keeps the queue and exits 3 when automatic reauthentication fails", async () => {
+    config.autoRelogin = true;
+    mocks.fill.mockRejectedValue(new SessionExpiredError());
+    mocks.reauthenticate.mockRejectedValue(new SessionRecoveryError("reauthentication failed"));
+    await expect(runPost(config)).resolves.toBe(3);
+    expect(mocks.reauthenticate).toHaveBeenCalledTimes(1);
+    expect(await readdir(join(dataDir, "articles", "queue"))).toHaveLength(1);
+    expect(mocks.notify).toHaveBeenCalledWith("", expect.objectContaining({ code: "SESSION_REAUTH_FAILED" }));
+  });
+
+  it("does not retry more than once when the refreshed session also expires", async () => {
+    config.autoRelogin = true;
+    mocks.fill.mockRejectedValue(new SessionExpiredError());
+    mocks.reauthenticate.mockResolvedValue({ newPage: vi.fn(async () => page), close: vi.fn(async () => {}) });
+    await expect(runPost(config)).resolves.toBe(3);
+    expect(mocks.reauthenticate).toHaveBeenCalledTimes(1);
+    expect(mocks.fill).toHaveBeenCalledTimes(2);
+    expect(await readdir(join(dataDir, "articles", "queue"))).toHaveLength(1);
+  });
+
+  it("does not automatically retry a non-session posting failure", async () => {
+    config.autoRelogin = true;
+    mocks.fill.mockRejectedValue(new Error("selector missing"));
+    await expect(runPost(config)).resolves.toBe(1);
+    expect(mocks.reauthenticate).not.toHaveBeenCalled();
+    expect(mocks.fill).toHaveBeenCalledTimes(1);
   });
 
   it("does not launch a browser or consume the queue in dry-run mode", async () => {

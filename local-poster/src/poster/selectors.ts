@@ -9,5 +9,10 @@ export const SELECTORS = {
   publishDialog: '[role="dialog"]:has-text("公開")',
   publishCancelButton: '[role="dialog"] button:has-text("キャンセル")',
   loginIndicator: 'a[href="/login"]',
+  loginEmailInput: 'input[type="email"], input[name="email"], input[autocomplete="username"]',
+  loginPasswordInput: 'input[type="password"]',
+  loginSubmitButton: 'form button[type="submit"], button[type="submit"]:has-text("ログイン")',
+  loginError: "text=メールアドレスおよびパスワードをご確認ください",
+  authenticatedUrlPattern: /^https:\/\/note\.com\/(?!login(?:[/?#]|$))/u,
   draftUrlPattern: /\/notes\/[^/]+\/edit/u,
 } as const;
