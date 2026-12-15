@@ -2,7 +2,7 @@ import { z } from "zod";
 import { aiArticleSchema, articleJsonSchema, generatedArticleSchema } from "./schema";
 import type { AiArticle } from "./schema";
 import { compressTopic, estimateTokens } from "./material";
-import { buildUserPrompt, EYECATCH_IMAGE_PROMPT, REPAIR_SYSTEM_PROMPT, SYSTEM_PROMPT } from "./prompt";
+import { buildUserPrompt, EYECATCH_IMAGE_PROMPT, OUTPUT_REQUIREMENTS, REPAIR_SYSTEM_PROMPT, SYSTEM_PROMPT } from "./prompt";
 import type {
   AiRunner,
   ArticleGenerationResult,
@@ -96,9 +96,15 @@ function repairMessages(
     {
       role: "user",
       content: JSON.stringify({
-        instruction: "Repair this JSON. Use only the allowed values and supplied compressed material; do not add facts, URLs, titles, or numbers.",
-        invalidOutput: raw.slice(0, 12_000),
+        instruction: kind === "structure"
+          ? "Repair this JSON. Use only the allowed values; do not add facts, URLs, titles, or numbers."
+          : "Recompose a complete article JSON from the compressed material. Do not patch length by repeating text. Use only the allowed values and supplied material.",
+        ...(kind === "structure" ? {
+          invalidOutput: raw.slice(0, 16_000),
+          invalidOutputTruncated: raw.length > 16_000,
+        } : {}),
         validationError: reason,
+        requirements: OUTPUT_REQUIREMENTS,
         allowed,
         ...(kind === "content" ? { compressedMaterial: compressed.material } : {}),
       }),
@@ -127,10 +133,22 @@ export function completeArticle(aiArticle: AiArticle, topic: Topic, id: string, 
   });
 }
 
+function normalizeLeadFormatting(value: unknown): unknown {
+  if (typeof value !== "object" || value === null || !("article" in value)) return value;
+  const article = value.article;
+  if (typeof article !== "object" || article === null || !("lead" in article) || typeof article.lead !== "string") return value;
+  const lead = article.lead.trim()
+    .replace(/^\*\*(Bottom line:|TL;DR:)\*\*\s*/u, "$1 ")
+    .replace(/^(Bottom line|TL;DR)\s*[—–-]\s*/u, "$1: ")
+    .replace(/^(Bottom line|TL;DR)\s*:\s*/u, "$1: ");
+  return { ...value, article: { ...article, lead } };
+}
+
 function requestOptions(messages: Message[], maxTokens: number) {
   return {
     messages,
     max_tokens: maxTokens,
+    temperature: 0.1,
     response_format: { type: "json_schema", json_schema: articleJsonSchema },
   };
 }
@@ -168,7 +186,7 @@ export async function generateArticle(
     if (usage) measuredCalls += 1;
 
     try {
-      const parsed = aiArticleSchema.parse(extractJson(raw));
+      const parsed = aiArticleSchema.parse(normalizeLeadFormatting(extractJson(raw)));
       const article = completeArticle(parsed, topic, id, generatedAt);
       const source: TokenUsageSource = measuredCalls === 0
         ? "estimated"

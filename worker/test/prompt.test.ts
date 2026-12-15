@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { estimateTokens } from "../src/generator/material";
-import { buildUserPrompt, EYECATCH_IMAGE_PROMPT, REPAIR_SYSTEM_PROMPT, SYSTEM_PROMPT } from "../src/generator/prompt";
+import { buildUserPrompt, EYECATCH_IMAGE_PROMPT, OUTPUT_REQUIREMENTS, REPAIR_SYSTEM_PROMPT, SYSTEM_PROMPT } from "../src/generator/prompt";
 import { articleJsonSchema } from "../src/generator/schema";
 import { topic, validAiArticle, validArticle } from "./fixtures";
 import { completeArticle } from "../src/generator/article";
@@ -29,6 +29,8 @@ describe("JAPAN, THROUGH HER editorial prompt", () => {
 
   it("keeps repair output within the same editorial and factual constraints", () => {
     expect(REPAIR_SYSTEM_PROMPT).toContain("JAPAN, THROUGH HER");
+    expect(REPAIR_SYSTEM_PROMPT).toContain("four-section, two-paragraph-per-section");
+    expect(OUTPUT_REQUIREMENTS.bodyMarkdown).toContain("exactly 4 refined H2 headings");
     expect(REPAIR_SYSTEM_PROMPT).toContain("prohibition on generalization");
     expect(REPAIR_SYSTEM_PROMPT).toContain("Do not add facts, URLs, titles, dates, prices, or numbers");
   });
@@ -37,12 +39,17 @@ describe("JAPAN, THROUGH HER editorial prompt", () => {
     expect(estimateTokens(SYSTEM_PROMPT)).toBeLessThan(700);
     expect(Object.keys(articleJsonSchema.properties)).toEqual(["article"]);
     expect(articleJsonSchema.properties.article.properties).not.toHaveProperty("category");
+    expect(articleJsonSchema.properties.article.properties.lead).toEqual({ type: "string", minLength: 1 });
+    expect(articleJsonSchema.properties.article.properties.bodyMarkdown.minLength).toBe(3000);
+    expect(articleJsonSchema.properties.article.properties.bodyMarkdown.maxLength).toBe(14000);
   });
 
   it("uses the fixed eyecatch prompt without asking the article LLM to invent one", () => {
     expect(EYECATCH_IMAGE_PROMPT).toContain("Only a woman's hands are visible");
     expect(EYECATCH_IMAGE_PROMPT).toContain("generous negative space on the left side");
     expect(EYECATCH_IMAGE_PROMPT).toContain("deep bordeaux silk cord");
+    expect(EYECATCH_IMAGE_PROMPT).toContain("blank, unprinted textured washi paper");
+    expect(EYECATCH_IMAGE_PROMPT).toContain("no newspaper, no documents, no calligraphy");
     expect(EYECATCH_IMAGE_PROMPT).toContain("No face, no text, no letters, no logo");
     expect(SYSTEM_PROMPT).not.toContain("imagePrompt:");
     const completed = completeArticle(validAiArticle, topic, validArticle.id, validArticle.generatedAt);

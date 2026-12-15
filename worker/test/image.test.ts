@@ -4,6 +4,7 @@ import { compressJpeg, generateImage } from "../src/generator/image";
 const photon = vi.hoisted(() => ({
   sizes: [] as number[],
   resize: vi.fn(),
+  crop: vi.fn(),
   newImage: vi.fn(),
 }));
 
@@ -11,6 +12,7 @@ vi.mock("@cf-wasm/photon/workerd", () => ({
   PhotonImage: { new_from_byteslice: photon.newImage },
   SamplingFilter: { Lanczos3: 1 },
   resize: photon.resize,
+  crop: photon.crop,
 }));
 
 beforeEach(() => {
@@ -23,8 +25,10 @@ beforeEach(() => {
       free: vi.fn(),
     };
   });
+  photon.crop.mockReset();
+  photon.crop.mockReturnValue({ free: vi.fn() });
   photon.newImage.mockReset();
-  photon.newImage.mockReturnValue({ free: vi.fn() });
+  photon.newImage.mockReturnValue({ free: vi.fn(), get_width: () => 1024, get_height: () => 1024 });
 });
 
 describe("image generation", () => {
@@ -34,6 +38,7 @@ describe("image generation", () => {
     expect(image).toMatchObject({ width: 1024, height: 576, bytes: image.bytes });
     expect(image.bytes).toHaveLength(250_000);
     expect(photon.resize).toHaveBeenCalledTimes(1);
+    expect(photon.crop).toHaveBeenCalledWith(expect.anything(), 0, 224, 1024, 800);
   });
 
   it("uses quality 70 and 960x540 as fallback stages", () => {
@@ -54,6 +59,7 @@ describe("image generation", () => {
     const result = await generateImage({ run }, "model", "prompt");
     expect(result.attempts).toBe(2);
     expect(run).toHaveBeenCalledTimes(2);
+    expect(run.mock.calls[0]?.[1]).toEqual({ prompt: "prompt", steps: 4 });
   });
 
   it("stops after two image acquisition failures", async () => {

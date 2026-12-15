@@ -120,6 +120,15 @@ npm run recover --workspace local-poster -- <article-ulid>
 
 署名付き URL が期限切れになったデッドレターは、`REDELIVERY_SECRET` を設定した Worker の `POST /admin/redeliver` で人手再送します。本文 JSON は `{"id":"<article-ulid>"}`、認証ヘッダは `X-Redeliver-Secret` です。既存 R2 オブジェクトの再署名と同じ `X-Article-Id` での再送だけを行い、記事・画像は再生成しません。
 
+## Workers AI の互換性
+
+- 記事モデルは `@cf/meta/llama-3.3-70b-instruct-fp8-fast` を使用
+- FLUX Schnell へは `prompt` と `steps` だけを渡し、サイズは生成後の中央 crop とリサイズで調整
+- JSON Schema に xgrammar 非対応の alternation を使わず、リード形式は Zod で検証
+- 本文は見出し数・段落数・語数・繰り返しを検証し、語数を満たすだけのキーワード繰り返し記事は送信しない
+
+実API検証では FLUX の1回生成と JPEG 変換を確認済みです。一方、Llama JSON Mode の長文生成は最大2回修復後も編集構成を安定して満たせず、失敗時は通知して停止します。不正な記事を下書きへ送信しないことを優先します。
+
 ## 運用上の注意
 
 - 記事は必ず人間が内容と Sources を確認してから公開します。

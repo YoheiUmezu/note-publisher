@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { completeArticle, DEFAULT_MAX_TOKENS, extractJson, generateArticle } from "../src/generator/article";
-import { generatedArticleSchema } from "../src/generator/schema";
+import { aiArticleSchema, generatedArticleSchema } from "../src/generator/schema";
 import { topic, validAiArticle, validArticle } from "./fixtures";
 
 describe("article generation", () => {
@@ -28,7 +28,7 @@ describe("article generation", () => {
       llmAttempts: 1,
       regenerationCount: 0,
     });
-    expect(run.mock.calls[0]?.[1]).toMatchObject({ max_tokens: DEFAULT_MAX_TOKENS });
+    expect(run.mock.calls[0]?.[1]).toMatchObject({ max_tokens: DEFAULT_MAX_TOKENS, temperature: 0.1 });
   });
 
   it("repairs structural errors without resending source material", async () => {
@@ -42,6 +42,8 @@ describe("article generation", () => {
     const retryOptions = run.mock.calls[1]?.[1] as { messages: Array<{ content: string }> };
     const repair = JSON.parse(retryOptions.messages[1]?.content ?? "{}");
     expect(repair.invalidOutput).toBe("{}");
+    expect(repair.requirements.bodyMarkdown).toContain("950-1100 words");
+    expect(repair.requirements.lead).toContain("without Markdown decoration");
     expect(repair.allowed.urls).toEqual([topic.url]);
     expect(repair.allowed.titles).toEqual([topic.title]);
     expect(repair.allowed.importantNumbers).toEqual(expect.arrayContaining(["¥5,800", "90 minutes"]));
@@ -65,11 +67,35 @@ describe("article generation", () => {
     expect(repair.compressedMaterial).not.toHaveProperty("description");
   });
 
+  it("normalizes harmless Markdown decoration around the required lead prefix", async () => {
+    const decorated = {
+      ...validAiArticle,
+      article: { ...validAiArticle.article, lead: `**Bottom line:** ${validAiArticle.article.lead.slice(12)}` },
+    };
+    const run = vi.fn().mockResolvedValue({ response: JSON.stringify(decorated) });
+    const result = await generateArticle({ run }, "model", topic, validArticle.id, validArticle.generatedAt);
+    expect(result.article.article.lead.startsWith("Bottom line:")).toBe(true);
+    expect(result.metrics.llmAttempts).toBe(1);
+  });
+
   it("stops after two regeneration attempts", async () => {
     const run = vi.fn().mockResolvedValue({ response: "{}" });
     await expect(generateArticle({ run }, "model", topic, validArticle.id, validArticle.generatedAt))
       .rejects.toThrow("after 3 attempts");
     expect(run).toHaveBeenCalledTimes(3);
+  });
+
+  it("rejects keyword-stuffed headings and repeated phrases", () => {
+    const longHeading = validAiArticle.article.bodyMarkdown.replace(/^## .+$/mu, `## ${"keyword ".repeat(20)}`);
+    expect(aiArticleSchema.safeParse({
+      ...validAiArticle,
+      article: { ...validAiArticle.article, bodyMarkdown: longHeading },
+    }).success).toBe(false);
+    const repetitive = `${validAiArticle.article.bodyMarkdown}\n\n${"quiet daily care ritual ".repeat(80)}`;
+    expect(aiArticleSchema.safeParse({
+      ...validAiArticle,
+      article: { ...validAiArticle.article, bodyMarkdown: repetitive },
+    }).success).toBe(false);
   });
 
   it("rejects output outside the final word limit", () => {
