@@ -4,7 +4,7 @@ export const validPayload: ArticleWebhook = {
   version: "1",
   article: {
     title: "A practical guide to a new regional rail pass in Japan",
-    lead: "Bottom line: The pass simplifies regional travel. Visitors can use one ticket for several trips.",
+    lead: "Weekday travel often starts with one quiet choice about how to move. A regional pass can make that choice repeatable instead of a scramble for tickets.",
     bodyMarkdown: "## Why it matters\n\nThe pass covers selected regional lines.\n\n## Sources:\n\n- [Announcement](https://example.com/news/rail-pass)",
     hashtags: ["japan", "travel", "railways"],
     sources: [{ title: "Announcement", url: "https://example.com/news/rail-pass" }],

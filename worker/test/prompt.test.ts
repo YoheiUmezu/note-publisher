@@ -26,7 +26,11 @@ describe("JAPAN, THROUGH HER editorial prompt", () => {
     expect(SYSTEM_PROMPT).toContain("Mount Fuji, cherry blossoms or torii gates");
     expect(SYSTEM_PROMPT).toContain("ONE section at a time");
     expect(SYSTEM_PROMPT).toContain("Return Markdown paragraphs only");
-    expect(LEAD_SYSTEM_PROMPT).toContain("Bottom line:");
+    expect(SYSTEM_PROMPT).toContain("Ban these meta phrases");
+    expect(SYSTEM_PROMPT).toContain("Product memo");
+    expect(SYSTEM_PROMPT).toContain("at most one soft hedge");
+    expect(LEAD_SYSTEM_PROMPT).toContain("habit, scene, or ordinary moment");
+    expect(LEAD_SYSTEM_PROMPT).not.toContain('beginning exactly with "Bottom line:"');
     expect(TITLE_SYSTEM_PROMPT).toContain("60-100 characters");
   });
 

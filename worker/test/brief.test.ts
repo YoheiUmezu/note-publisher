@@ -6,6 +6,7 @@ import {
   selectCategory,
   selectHeadings,
 } from "../src/generator/brief";
+import { isEditorialEligibleTopic } from "../src/generator/editorial-constraints";
 import { compressTopic } from "../src/generator/material";
 import type { Topic } from "../src/types";
 
@@ -54,5 +55,40 @@ describe("editorial brief partitioning", () => {
     expect(terms).toEqual([
       { romaji: "seiketsukan", kanji: "清潔感", gloss: "a polished look of cleanliness is valued" },
     ]);
+  });
+
+  it("routes commercial details into Product memo and keeps them out of section facts", () => {
+    const topic = {
+      ...base,
+      title: "Quiet daily serum ritual with fermentation habits",
+      description: [
+        "The brand frames everyday skincare as a quiet ritual of careful attention.",
+        "Fermentation habits appear as cultural patience rather than a novelty chase.",
+        "The serum is 30 mL priced at ¥3,980 including tax on Amazon and Qoo10.",
+        "The company is headquartered in Mita, Minato-ku, Tokyo.",
+        "Daily care remains a small practice at home.",
+      ].join(" "),
+    };
+    const brief = buildEditorialBrief(compressTopic(topic).material, topic, topic.publishedAt);
+    expect(brief.productMemo.some((line) => /¥3,980|30 mL|Amazon/u.test(line))).toBe(true);
+    expect(brief.sections.flatMap((section) => section.facts).join(" ")).not.toMatch(/¥3,980/);
+    expect(brief.editorialMemo.length).toBeGreaterThan(0);
+  });
+
+  it("rejects product-only PR topics and accepts habit-rich material", () => {
+    expect(isEditorialEligibleTopic({
+      ...base,
+      title: "Brand launches new cream on Amazon",
+      description: "Brand X launched a cream priced at ¥2,000. The 50 mL jar is now available on Amazon.",
+    })).toBe(false);
+    expect(isEditorialEligibleTopic({
+      ...base,
+      title: "Fermentation habits shape a quiet daily serum ritual",
+      description: [
+        "The brand frames everyday skincare as a quiet ritual of careful attention.",
+        "Fermentation habits appear as cultural patience rather than a novelty chase.",
+        "A serum launch is secondary to the habit story and priced at ¥3,980 for 30 mL on Amazon.",
+      ].join(" "),
+    })).toBe(true);
   });
 });

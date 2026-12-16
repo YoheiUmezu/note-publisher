@@ -1,4 +1,9 @@
 import { z } from "zod";
+import {
+  hasBannedMetaVocabulary,
+  hasCommercialDetails,
+  hedgeCount,
+} from "./editorial-constraints";
 
 export const ULID_PATTERN = /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/;
 
@@ -82,18 +87,36 @@ function hasNoHypeOrTouristMotifs(value: string): boolean {
   return !/\bMount Fuji\b|\bcherry blossoms?\b|\btorii\b/iu.test(value);
 }
 
+function hasNoBannedMetaVocabulary(value: string): boolean {
+  return !hasBannedMetaVocabulary(value);
+}
+
+function hasNoCommercialDetails(value: string): boolean {
+  return !hasCommercialDetails(value);
+}
+
+function hasAtMostOneHedge(value: string): boolean {
+  return hedgeCount(value) <= 1;
+}
+
+function leadAvoidsSummaryPrefix(value: string): boolean {
+  return !/^(?:Bottom line:|TL;DR:)/iu.test(value.trim());
+}
+
 const bodyBaseSchema = z.string().min(1)
   .refine((value) => /^##\s+\S+/mu.test(value), "bodyMarkdown must contain H2 headings");
 
 export const leadSchema = z.string().min(1)
-  .regex(/^(?:Bottom line:|TL;DR:)/u, "lead must start with Bottom line: or TL;DR:")
+  .refine(leadAvoidsSummaryPrefix, "lead must not start with Bottom line: or TL;DR:")
   .refine((value) => !/[*_`#]/u.test(value), "lead must be plain text without Markdown decoration")
   .refine((value) => {
-    const sentences = value.replace(/^(?:Bottom line:|TL;DR:)\s*/u, "")
-      .match(/[^.!?]+[.!?]/gu);
+    const sentences = value.match(/[^.!?]+[.!?]/gu);
     return (sentences?.length ?? 0) >= 2 && (sentences?.length ?? 0) <= 3;
   }, "lead must contain 2-3 sentences")
-  .refine(hasNoHypeOrTouristMotifs, "lead must avoid hype, emoji, and tourist motifs");
+  .refine(hasNoHypeOrTouristMotifs, "lead must avoid hype, emoji, and tourist motifs")
+  .refine(hasNoBannedMetaVocabulary, "lead must avoid banned meta vocabulary")
+  .refine(hasNoCommercialDetails, "lead must not include price, volume, channels, or company details")
+  .refine(hasAtMostOneHedge, "lead may include at most one soft hedge");
 
 export const sectionBodySchema = z.string().min(1)
   .refine((value) => !/^#/mu.test(value.trim()), "section must not include a heading")
@@ -111,6 +134,8 @@ export const sectionBodySchema = z.string().min(1)
     });
   }, "each section paragraph should have about 5-6 sentences")
   .refine(hasNoHypeOrTouristMotifs, "section must avoid hype, emoji, and tourist motifs")
+  .refine(hasNoBannedMetaVocabulary, "section must avoid banned meta vocabulary")
+  .refine(hasNoCommercialDetails, "section must not include price, volume, channels, or company details")
   .refine(hasValidGlossaryUsage, "glossary terms must use romaji (漢字) — gloss once");
 
 const markdownBodySchema = bodyBaseSchema
@@ -119,12 +144,17 @@ const markdownBodySchema = bodyBaseSchema
   .refine(hasFourSectionsTwoParagraphs, "bodyMarkdown must use 4 sections with exactly 2 paragraphs each")
   .refine(hasNoRepeatedShingles, "bodyMarkdown must not repeat phrases or paragraphs")
   .refine(hasNoHypeOrTouristMotifs, "bodyMarkdown must avoid hype, emoji, and tourist motifs")
+  .refine(hasNoBannedMetaVocabulary, "bodyMarkdown must avoid banned meta vocabulary")
+  .refine(hasNoCommercialDetails, "bodyMarkdown must not include price, volume, channels, or company details")
   .refine(hasValidGlossaryUsage, "glossary terms must use romaji (漢字) — gloss once")
   .refine(wordsBetween(800, 1100), "bodyMarkdown must contain 800 to 1100 words before Sources");
 
 export const markdownArticleSchema = z.object({
   lead: leadSchema,
   bodyMarkdown: markdownBodySchema,
+}).refine((value) => hedgeCount(`${value.lead}\n${value.bodyMarkdown}`) <= 1, {
+  message: "article may include at most one soft hedge across lead and body",
+  path: ["lead"],
 });
 
 export type MarkdownArticle = z.infer<typeof markdownArticleSchema>;

@@ -1,0 +1,124 @@
+import type { Topic } from "../types";
+
+/** Meta vocabulary that must not appear in lead or section prose. */
+export const BANNED_META_VOCAB_PATTERN =
+  /\b(?:announcement|release says|the release|readers can|observation suggests|interpretive|verification|framing device|requires verification|bottom line|tl;dr)\b/iu;
+
+/** Soft hedges / caveats; at most one match across lead + body sections. */
+export const HEDGE_PATTERN =
+  /\b(?:appears to|seem(?:s|ed)? to|may(?:be)?|might|possibly|perhaps|unclear|unknown|if confirmed|not settled|cannot (?:yet )?confirm|remain(?:s)? uncertain)\b/iu;
+
+/** Commercial / company detail that belongs in the Product memo, not body prose. */
+export const COMMERCIAL_DETAIL_PATTERN =
+  /(?:¥|￥|US\$|\$)\s*[\d,]+|\b\d+\s*(?:mL|ml|g\b|kg\b)|(?:priced at|tax[- ]included|including tax|sales channels?|headquartered|representative director|\bAmazon\b|\bQoo10\b|\bRakuten\b|TikTok Shop)/iu;
+
+const HABIT_CULTURE_PATTERN =
+  /\b(?:habit|ritual|custom|practice|everyday|daily care|ofuro|bathing|fermentation|seasonal|gift(?:-|\s)?giving|manners|aesthetic|quiet care|self-care|routine|tradition|observance|attention|softness|restraint)\b/iu;
+
+const PRODUCT_LAUNCH_PATTERN =
+  /\b(?:launches?|launched|releases?|released|new product|now available|on sale|first item|SKU)\b/iu;
+
+export function countPatternMatches(value: string, pattern: RegExp): number {
+  const flags = pattern.flags.includes("g") ? pattern.flags : `${pattern.flags}g`;
+  const global = new RegExp(pattern.source, flags);
+  return [...value.matchAll(global)].length;
+}
+
+export function hasBannedMetaVocabulary(value: string): boolean {
+  return BANNED_META_VOCAB_PATTERN.test(value);
+}
+
+export function hedgeCount(value: string): number {
+  return countPatternMatches(value, HEDGE_PATTERN);
+}
+
+export function hasCommercialDetails(value: string): boolean {
+  return COMMERCIAL_DETAIL_PATTERN.test(value);
+}
+
+export function isCommercialSentence(value: string): boolean {
+  return COMMERCIAL_DETAIL_PATTERN.test(value);
+}
+
+export function isHabitCultureSentence(value: string): boolean {
+  return HABIT_CULTURE_PATTERN.test(value);
+}
+
+function plainSentences(value: string): string[] {
+  return value
+    .match(/[^.!?。！？]+[.!?。！？]?/gu)
+    ?.map((sentence) => sentence.trim())
+    .filter((sentence) => sentence.length > 0) ?? [];
+}
+
+export interface ProductMemoFields {
+  price: string | null;
+  volume: string | null;
+  channels: string[];
+  company: string | null;
+  headquarters: string | null;
+}
+
+export function extractProductMemoFields(text: string): ProductMemoFields {
+  const price = text.match(/(?:¥|￥)\s*[\d,]+(?:\s*(?:including tax|tax[- ]included|（税込）|税込))?/iu)?.[0]?.trim()
+    ?? text.match(/(?:US\$|\$)\s*[\d,]+/iu)?.[0]?.trim()
+    ?? null;
+  const volume = text.match(/\b\d+\s*(?:mL|ml)\b/iu)?.[0]?.trim() ?? null;
+  const channels = [...new Set(
+    (text.match(/\b(?:Amazon|Qoo10|Rakuten|TikTok Shop)\b/giu) ?? []).map((item) => item.trim()),
+  )];
+  const company = text.match(/\b([A-Z][A-Za-z0-9&.'\-\s]{2,60}?)\s+(?:launched|released|founded|announced)/u)?.[1]?.trim()
+    ?? null;
+  const headquarters = text.match(/headquartered in ([^.;]+)/iu)?.[1]?.trim()
+    ?? text.match(/\b(?:in|at)\s+([A-Za-z\s\-]+(?:,\s*[A-Za-z\s\-]+)*Tokyo)/iu)?.[1]?.trim()
+    ?? null;
+
+  return { price, volume, channels, company, headquarters };
+}
+
+export function formatProductMemo(fields: ProductMemoFields): string[] {
+  const lines: string[] = [];
+  if (fields.price) lines.push(`Price: ${fields.price}`);
+  if (fields.volume) lines.push(`Volume: ${fields.volume}`);
+  if (fields.channels.length > 0) lines.push(`Channels: ${fields.channels.join(", ")}`);
+  if (fields.company) lines.push(`Company: ${fields.company}`);
+  if (fields.headquarters) lines.push(`Headquarters: ${fields.headquarters}`);
+  return lines;
+}
+
+export function buildEditorialMemoNotes(text: string, productLines: string[]): string[] {
+  const notes: string[] = [];
+  if (/requires verification|not (?:fully )?(?:listed|itemised|settled)|independent (?:lab )?confirmation/iu.test(text)) {
+    notes.push("Source leaves some claims open; confirm against primary packaging or company records before stronger restatement.");
+  }
+  if (productLines.length > 0) {
+    notes.push("Commercial figures and channels are listed only in Product memo; do not treat body prose as a price sheet.");
+  }
+  const incomplete = plainSentences(text).filter((sentence) =>
+    /not (?:provided|listed|specified)|unknown|unclear|beyond the (?:release|summary)/iu.test(sentence),
+  );
+  for (const sentence of incomplete.slice(0, 2)) {
+    notes.push(sentence.replace(/\s+/gu, " ").trim());
+  }
+  return [...new Set(notes)].slice(0, 4);
+}
+
+/**
+ * Standalone press releases that are only new-product announcements are rejected
+ * unless the material also carries multiple habit/culture theme facts.
+ */
+export function isEditorialEligibleTopic(topic: Topic): boolean {
+  const text = `${topic.title} ${topic.description}`;
+  const habitFacts = plainSentences(text).filter(isHabitCultureSentence);
+  const productHeavy = PRODUCT_LAUNCH_PATTERN.test(text) && hasCommercialDetails(text);
+
+  if (productHeavy && habitFacts.length < 2) return false;
+  if (PRODUCT_LAUNCH_PATTERN.test(text) && habitFacts.length < 2 && /prtimes/iu.test(topic.source)) {
+    return false;
+  }
+  return true;
+}
+
+export function filterEditorialTopics(topics: Topic[]): Topic[] {
+  return topics.filter(isEditorialEligibleTopic);
+}

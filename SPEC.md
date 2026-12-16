@@ -232,6 +232,10 @@ NEWS_SOURCES_JSON = '[{"name":"prtimes","url":"https://prtimes.jp/index.rdf"},{"
 - 絵文字・派手な装飾・煽り・感嘆符、富士山・桜・鳥居などの観光パンフレット的な定型表現を避ける
 - 日本の概念は初出時に `romaji (漢字) — gloss` 形式で一度だけ説明し、以降はローマ字のみ。コードでも検証する
 - 英語記事のみ生成し、日本語版や過去記事全文は出力しない
+- 本文で announcement / release says / readers can / observation suggests / interpretive / verification / framing device などのメタ語彙を禁止する
+- 価格・容量・販売チャネル・会社情報は本文に散らさず、コードが付与する `## Product memo` に寄せる。不明点・留保は `## Editorial memo` へ回し、記事全体のソフトな留保は最大 1 回
+- リードは Bottom line / TL;DR を使わず、習慣や場面から入る
+- 単独の新商品発表だけのプレス素材は原則不採用。文化・習慣のテーマ事実が複数ある場合のみ採用（`isEditorialEligibleTopic`）
 
 **生成方式（セクション分割）**: 1 回で全文を書かせない。構成はリード（2〜3 文）＋セクション 4 つ。各セクションは 2 段落、各段落はおおむね 5〜6 文、1 文は短め（目安 15〜22 語）。本文全体は 800〜1,100 語を目標とする。セクション役割は固定:
 
@@ -255,8 +259,8 @@ NEWS_SOURCES_JSON = '[{"name":"prtimes","url":"https://prtimes.jp/index.rdf"},{"
   "generatedAt": "2026-12-07T00:02:11Z",
   "article": {
     "title": "string (60〜100 chars, quiet editorial, no clickbait)",
-    "lead": "string (Bottom line / TL;DR, 2〜3 文)",
-    "bodyMarkdown": "string (800〜1100 words before Sources; exactly 4 templated H2 + 2 paragraphs each)",
+    "lead": "string (習慣・場面から入る 2〜3 文。Bottom line / TL;DR 禁止)",
+    "bodyMarkdown": "string (800〜1100 words before Sources; exactly 4 templated H2 + 2 paragraphs each; Product memo / Editorial memo はコード付与)",
     "hashtags": ["string, 3〜5 個, 英語 lowercase, #なし"],
     "sources": [{ "title": "string", "url": "string(https)" }],
     "estimatedReadMinutes": 5

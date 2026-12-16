@@ -37,7 +37,7 @@ export const editorialBody = SECTION_HEADINGS
   .join("\n\n");
 
 export const validLead =
-  "Bottom line: A new pass makes regional rail travel simpler. International visitors can plan fewer individual tickets. The change is practical rather than scenic.";
+  "Weekday commuting often begins with one quiet choice about how to move through a dense city. A seasonal rail pass can turn that choice into a repeatable habit rather than a scramble for tickets. The change is practical rather than scenic.";
 
 export const validSectionBodies = SECTION_HEADINGS.map((_, index) => sectionBody(`s${index}`));
 

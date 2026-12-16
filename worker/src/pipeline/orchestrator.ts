@@ -12,6 +12,7 @@ import {
 } from "../generator/article";
 import type { GenerationOptions } from "../generator/article";
 import { generateImage } from "../generator/image";
+import { filterEditorialTopics } from "../generator/editorial-constraints";
 import { crawlSources } from "./crawler";
 import { filterUnseen, markSeen } from "./dedup";
 import { notify } from "./notify";
@@ -121,7 +122,7 @@ export async function runPipeline(
     if (topics.length === 0 && errors.length === sources.length) {
       throw new Error(`All news sources failed: ${errors.join("; ")}`);
     }
-    const topic = pickLatest(await filterUnseen(env.KV, topics));
+    const topic = pickLatest(filterEditorialTopics(await filterUnseen(env.KV, topics)));
     if (!topic) {
       state = { ...state, status: "no_topic" };
       metrics = { ...metrics, status: state.status };

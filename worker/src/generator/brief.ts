@@ -1,4 +1,10 @@
 import type { CompressedTopicMaterial, Topic } from "../types";
+import {
+  buildEditorialMemoNotes,
+  extractProductMemoFields,
+  formatProductMemo,
+  isCommercialSentence,
+} from "./editorial-constraints";
 import { HEADING_TEMPLATES } from "./prompt";
 
 export type EditorialCategory =
@@ -34,6 +40,8 @@ export interface EditorialBrief {
   leadNumbers: string[];
   sections: SectionBrief[];
   seaAngle: string | null;
+  productMemo: string[];
+  editorialMemo: string[];
 }
 
 function plainSentences(value: string): string[] {
@@ -83,9 +91,9 @@ export function detectSeaAngle(topic: Topic, category: EditorialCategory): strin
 
 const ROLE_OBSERVATIONS: Record<SectionRole, string> = {
   habit: "Stay close to what is practised. Prefer concrete actions and stated details over interpretation.",
-  protects: "Name the value the habit appears to protect. Frame this as observation, not universal truth.",
-  logic: "Explain the quiet cultural or aesthetic logic. Mark interpretation as observation.",
-  living: "Connect the habit to ordinary life for the reader without second-person instruction lists.",
+  protects: "Name the value the habit quietly holds. Keep tone calm; do not use meta labels for your reading.",
+  logic: "Explain the quiet cultural or aesthetic logic without naming the explanation as interpretation.",
+  living: "Connect the habit to ordinary life without second-person instruction lists or meta commentary.",
 };
 
 /** Extract optional glossary cues from text; code may pass these to the first relevant section only. */
@@ -107,9 +115,13 @@ export function extractGlossaryCandidates(text: string): GlossaryTerm[] {
   return terms.slice(0, 4);
 }
 
+function isCommercialNumber(value: string): boolean {
+  return /(?:¥|￥|\$)|(?:mL|ml)\b/iu.test(value);
+}
+
 /**
  * Partition compressed material so the lead and each section receive disjoint facts/numbers.
- * Observations are role instructions, not duplicated source claims.
+ * Commercial details go to Product memo; open questions go to Editorial memo.
  */
 export function buildEditorialBrief(
   material: CompressedTopicMaterial,
@@ -119,8 +131,12 @@ export function buildEditorialBrief(
   const category = selectCategory(topic);
   const headings = selectHeadings(category, `${topic.url}:${generatedAt}`);
   const seaAngle = detectSeaAngle(topic, category);
-  const sentences = plainSentences(material.summary);
-  const numbers = [...material.importantNumbers];
+  const sourceText = `${material.title} ${material.summary} ${topic.description}`;
+  const productMemo = formatProductMemo(extractProductMemoFields(sourceText));
+  const editorialMemo = buildEditorialMemoNotes(sourceText, productMemo);
+
+  const sentences = plainSentences(material.summary).filter((sentence) => !isCommercialSentence(sentence));
+  const numbers = material.importantNumbers.filter((value) => !isCommercialNumber(value));
   const glossary = extractGlossaryCandidates(`${material.title} ${material.summary}`);
 
   // Lead and sections receive disjoint sentence facts. Title anchors fill empty buckets without reuse.
@@ -167,5 +183,7 @@ export function buildEditorialBrief(
     leadNumbers,
     sections,
     seaAngle,
+    productMemo,
+    editorialMemo,
   };
 }

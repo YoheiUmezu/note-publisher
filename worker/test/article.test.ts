@@ -58,10 +58,11 @@ describe("Markdown article generation", () => {
     expect(generatedArticleSchema.parse(validArticle)).toEqual(validArticle);
   });
 
-  it("extracts Markdown, removes an H1 and generated Sources, and normalizes the lead", () => {
+  it("extracts Markdown, removes an H1 and generated Sources, and strips legacy lead prefixes", () => {
     const raw = `# Temporary title\n\n**Bottom line:** A quiet conclusion with two sentences. It remains factual.\n\n${validMarkdownArticle.bodyMarkdown}\n\n## Sources:\n\n- [Invented](https://example.com/invented)`;
     const result = extractMarkdownArticle(raw);
-    expect(result.lead.startsWith("Bottom line:")).toBe(true);
+    expect(result.lead.startsWith("Bottom line:")).toBe(false);
+    expect(result.lead).toContain("A quiet conclusion with two sentences");
     expect(result.bodyMarkdown).toBe(validMarkdownArticle.bodyMarkdown);
     expect(result.bodyMarkdown).not.toContain("Invented");
   });
@@ -72,7 +73,10 @@ describe("Markdown article generation", () => {
     expect(result.article.article.lead).toBe(validLead);
     expect(result.article.article.hashtags).toEqual(buildHashtags(topic));
     expect(result.article.article.sources).toEqual([{ title: topic.title, url: topic.url }]);
-    expect(extractHeadingsFrom(result.article.article.bodyMarkdown).filter((heading) => heading !== "Sources:")).toHaveLength(4);
+    expect(extractHeadingsFrom(result.article.article.bodyMarkdown).filter((heading) =>
+      !["Sources:", "Product memo", "Editorial memo"].includes(heading),
+    )).toHaveLength(4);
+    expect(result.article.article.bodyMarkdown).toContain("## Product memo");
     expect(result.metrics.llmAttempts).toBeGreaterThanOrEqual(6); // lead + 4 sections + title
     expect(result.metrics.regenerationCount).toBe(0);
     expect(run.mock.calls[0]?.[1]).toMatchObject({
@@ -90,8 +94,9 @@ describe("Markdown article generation", () => {
     expect(result.metrics.regenerationCount).toBe(1);
     const repair = JSON.parse((run.mock.calls[1]?.[1] as { messages: Array<{ content: string }> }).messages[1]?.content ?? "{}");
     expect(repair.invalidLead).toBe("not a lead");
-    expect(repair.requirements).toContain("Bottom line:");
-    expect(repair.allowed.importantNumbers).toEqual(expect.arrayContaining(["¥5,800", "90 minutes"]));
+    expect(repair.requirements).toContain("habit or scene");
+    expect(repair.allowed.importantNumbers).toEqual(expect.arrayContaining(["90 minutes"]));
+    expect(repair.allowed.importantNumbers).not.toEqual(expect.arrayContaining(["¥5,800"]));
     expect(repair).not.toHaveProperty("compressedMaterial");
   });
 
@@ -107,13 +112,13 @@ describe("Markdown article generation", () => {
     expect(repair.instruction).toContain("habit");
   });
 
-  it("normalizes harmless Markdown decoration around the required lead prefix", async () => {
+  it("strips a legacy Bottom line prefix from an otherwise valid lead", async () => {
     const bodies = [...validSectionBodies];
     let index = 0;
     const run = vi.fn(async (_model: string, request: { messages: Array<{ content: string }> }) => {
       const system = request.messages[0]?.content ?? "";
       if (system.includes("article lead") || system.includes("corrected lead")) {
-        return { response: validLead.replace("Bottom line:", "**Bottom line:**") };
+        return { response: `Bottom line: ${validLead}` };
       }
       if (system.includes("editorial titles")) {
         return { response: "Quiet regional rail planning through a measured editorial lens today" };
@@ -121,7 +126,8 @@ describe("Markdown article generation", () => {
       return { response: bodies[index++] ?? bodies[0]! };
     });
     const result = await generateArticle({ run }, "model", topic, validArticle.id, validArticle.generatedAt);
-    expect(result.article.article.lead.startsWith("Bottom line:")).toBe(true);
+    expect(result.article.article.lead.startsWith("Bottom line:")).toBe(false);
+    expect(result.article.article.lead).toBe(validLead);
   });
 
   it("stops after two regeneration attempts on a permanently invalid lead", async () => {
@@ -178,11 +184,28 @@ describe("Markdown article generation", () => {
     expect(sectionBodySchema.safeParse(validSectionBodies[0]!).success).toBe(true);
   });
 
-  it("still accepts the assembled fixture Markdown", () => {
+  it("still accepts the assembled fixture Markdown and appends code memos", () => {
     expect(markdownArticleSchema.parse(validMarkdownArticle)).toEqual(validMarkdownArticle);
-    expect(validMarkdown.startsWith("Bottom line:")).toBe(true);
-    expect(completeArticle(validMarkdownArticle, topic, validArticle.id, validArticle.generatedAt).imagePrompt)
-      .toBe(validArticle.imagePrompt);
+    expect(validMarkdown.startsWith("Bottom line:")).toBe(false);
+    const completed = completeArticle(validMarkdownArticle, topic, validArticle.id, validArticle.generatedAt, undefined, {
+      productMemo: ["Price: ¥5,800"],
+      editorialMemo: ["Confirm blackout dates on the operator page."],
+    });
+    expect(completed.imagePrompt).toBe(validArticle.imagePrompt);
+    expect(completed.article.bodyMarkdown).toContain("## Product memo");
+    expect(completed.article.bodyMarkdown).toContain("## Editorial memo");
+    expect(completed.article.bodyMarkdown).toContain("## Sources:");
+  });
+
+  it("rejects standalone product announcements without habit or culture facts", async () => {
+    const productOnly = {
+      ...topic,
+      title: "Brand X launches new serum now available on Amazon",
+      source: "prtimes",
+      description: "Brand X launched a new serum priced at ¥3,980 including tax. The 30 mL bottle is now available on Amazon and Qoo10.",
+    };
+    await expect(generateArticle({ run: vi.fn() }, "model", productOnly, validArticle.id, validArticle.generatedAt))
+      .rejects.toThrow(/standalone product announcements/i);
   });
 });
 

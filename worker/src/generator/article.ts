@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { buildEditorialBrief } from "./brief";
 import type { EditorialBrief, SectionBrief } from "./brief";
+import { hedgeCount, isEditorialEligibleTopic } from "./editorial-constraints";
 import { compressTopic, estimateTokens } from "./material";
 import {
   buildLeadUserPrompt,
@@ -106,9 +107,9 @@ export function normalizeLead(value: string): string {
   return value.trim()
     .replace(/^```(?:markdown|md)?\s*/iu, "")
     .replace(/\s*```$/u, "")
-    .replace(/^\*\*(Bottom line:|TL;DR:)\*\*\s*/u, "$1 ")
-    .replace(/^(Bottom line|TL;DR)\s*[—–-]\s*/u, "$1: ")
-    .replace(/^(Bottom line|TL;DR)\s*:\s*/u, "$1: ")
+    .replace(/^\*\*(Bottom line:|TL;DR:)\*\*\s*/iu, "")
+    .replace(/^(?:Bottom line|TL;DR)\s*[—–:-]\s*/iu, "")
+    .replace(/\s+/gu, " ")
     .trim();
 }
 
@@ -176,15 +177,36 @@ export function assembleBodyMarkdown(headings: string[], sections: string[]): st
   return headings.map((heading, index) => `## ${heading}\n\n${sections[index]?.trim() ?? ""}`).join("\n\n");
 }
 
+export function appendCodeMemos(
+  bodyMarkdown: string,
+  productMemo: string[],
+  editorialMemo: string[],
+): string {
+  const parts = [bodyMarkdown.trim()];
+  if (productMemo.length > 0) {
+    parts.push(`## Product memo\n\n${productMemo.map((line) => `- ${line}`).join("\n")}`);
+  }
+  if (editorialMemo.length > 0) {
+    parts.push(`## Editorial memo\n\n${editorialMemo.map((line) => `- ${line}`).join("\n")}`);
+  }
+  return parts.join("\n\n");
+}
+
 export function completeArticle(
   markdown: MarkdownArticle,
   topic: Topic,
   id: string,
   generatedAt: string,
   title = buildEditorialTitle(topic.title),
+  memos: { productMemo?: string[]; editorialMemo?: string[] } = {},
 ): GeneratedArticle {
   const source = { title: topic.title, url: topic.url };
-  const bodyMarkdown = `${markdown.bodyMarkdown.trim()}\n\n## Sources:\n\n- [${sourceTitle(topic.title)}](<${topic.url}>)`;
+  const withMemos = appendCodeMemos(
+    markdown.bodyMarkdown,
+    memos.productMemo ?? [],
+    memos.editorialMemo ?? [],
+  );
+  const bodyMarkdown = `${withMemos}\n\n## Sources:\n\n- [${sourceTitle(topic.title)}](<${topic.url}>)`;
   return generatedArticleSchema.parse({
     version: "1",
     id,
@@ -286,6 +308,12 @@ export async function generateArticle(
   const sectionMaxTokens = options.sectionMaxTokens ?? DEFAULT_SECTION_MAX_TOKENS;
   const titleMaxTokens = options.titleMaxTokens ?? DEFAULT_TITLE_MAX_TOKENS;
 
+  if (!isEditorialEligibleTopic(topic)) {
+    throw new Error(
+      "Topic rejected: standalone product announcements need multiple habit or culture facts",
+    );
+  }
+
   const compressed = compressTopic(topic);
   const brief = buildEditorialBrief(compressed.material, topic, generatedAt);
   const collectionDate = generatedAt.slice(0, 10);
@@ -322,7 +350,7 @@ export async function generateArticle(
       {
         role: "user",
         content: JSON.stringify({
-          instruction: "Repair this lead only.",
+          instruction: "Repair this lead only. Open from a habit or scene.",
           invalidLead: normalizeLead(raw).slice(0, 2_000),
           validationError: reason,
           requirements: OUTPUT_REQUIREMENTS.lead,
@@ -335,7 +363,9 @@ export async function generateArticle(
   );
 
   const sections: string[] = [];
+  let hedgesUsed = hedgeCount(lead);
   for (const section of brief.sections) {
+    const hedgeBudgetRemaining = Math.max(0, 1 - hedgesUsed);
     const body = await generateWithRetries(
       ai,
       model,
@@ -353,6 +383,7 @@ export async function generateArticle(
             heading: section.heading,
             brief: section,
             glossaryTerms: section.glossaryTerms,
+            hedgeBudgetRemaining,
           }),
         },
       ],
@@ -365,14 +396,23 @@ export async function generateArticle(
             invalidSection: normalizeSection(raw).slice(0, 6_000),
             validationError: reason,
             requirements: OUTPUT_REQUIREMENTS.section,
+            hedges: OUTPUT_REQUIREMENTS.hedges,
+            hedgeBudgetRemaining,
             allowed: allowedFromBrief(brief, section),
             seaAngle: section.seaAngle,
           }),
         },
       ],
-      (raw) => sectionBodySchema.parse(normalizeSection(raw)),
+      (raw) => {
+        const parsed = sectionBodySchema.parse(normalizeSection(raw));
+        if (hedgeCount(parsed) > hedgeBudgetRemaining) {
+          throw new Error("section exceeds remaining hedge budget");
+        }
+        return parsed;
+      },
       `section:${section.role}`,
     );
+    hedgesUsed += hedgeCount(body);
     sections.push(body);
   }
 
@@ -421,7 +461,10 @@ export async function generateArticle(
     title = buildEditorialTitle(topic.title);
   }
 
-  const article = completeArticle(markdown, topic, id, generatedAt, title);
+  const article = completeArticle(markdown, topic, id, generatedAt, title, {
+    productMemo: brief.productMemo,
+    editorialMemo: brief.editorialMemo,
+  });
   const source: TokenUsageSource = usage.measuredCalls === 0
     ? "estimated"
     : usage.measuredCalls === usage.llmAttempts ? "measured" : "mixed";

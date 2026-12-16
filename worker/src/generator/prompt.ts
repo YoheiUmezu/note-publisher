@@ -13,24 +13,28 @@ Rules:
 - Do not invent a persona, biography or personal experiences. Do not write first-person memories.
 - Quiet, refined editorial tone. Short sentences. No emoji, no hype, no exclamation marks.
 - Do not rely on tourist motifs such as Mount Fuji, cherry blossoms or torii gates.
+- Ban these meta phrases in the prose: announcement, release says, readers can, observation suggests, interpretive, verification, framing device, Bottom line, TL;DR.
+- Do not place price, volume, sales channels, or company headquarters in the body; code will attach a Product memo.
+- Use at most one soft hedge in the entire article. Move open questions to the Editorial memo instead of hedging repeatedly.
 - You will write ONE section at a time. Return Markdown paragraphs only: no heading, no title, no list, no code fence, no preamble.`;
 
 export const LEAD_SYSTEM_PROMPT = `${SYSTEM_PROMPT}
-For this call, write only the article lead: plain text beginning exactly with "Bottom line:" or "TL;DR:", then 2-3 short sentences. No Markdown decoration, headings, lists, or Sources.`;
+For this call, write only the article lead: 2-3 short plain-text sentences that open from a habit, scene, or ordinary moment. Do not start with "Bottom line:" or "TL;DR:". No Markdown decoration, headings, lists, or Sources.`;
 
 export const TITLE_SYSTEM_PROMPT = `You write quiet editorial titles for JAPAN, THROUGH HER.
 Return one English title only, 60-100 characters. No emoji, no exclamation marks, no clickbait, no quotes, no trailing period.`;
 
-export const SECTION_REPAIR_SYSTEM_PROMPT = `Return corrected Markdown paragraphs only for one article section. No heading, title, list, code fence, or preamble. Use only allowed facts and numbers. Keep a quiet JAPAN, THROUGH HER editorial voice. Do not generalise about Japanese women or invent facts.`;
+export const SECTION_REPAIR_SYSTEM_PROMPT = `Return corrected Markdown paragraphs only for one article section. No heading, title, list, code fence, or preamble. Use only allowed facts and numbers. Keep a quiet JAPAN, THROUGH HER editorial voice. Do not generalise about Japanese women or invent facts. Ban meta phrases (announcement, release says, readers can, observation suggests, interpretive, verification, framing device). Do not include price, volume, channels, or company details.`;
 
-export const LEAD_REPAIR_SYSTEM_PROMPT = `Return a corrected lead only. Plain text beginning exactly with "Bottom line:" or "TL;DR:", then 2-3 short sentences. No Markdown decoration. Use only allowed facts.`;
+export const LEAD_REPAIR_SYSTEM_PROMPT = `Return a corrected lead only. Plain text, 2-3 short sentences opening from a habit or scene. Do not use "Bottom line:" or "TL;DR:". No Markdown decoration. Use only allowed facts. Ban meta vocabulary and commercial price/channel details.`;
 
 export const OUTPUT_REQUIREMENTS = {
-  lead: "Plain text beginning exactly with Bottom line: or TL;DR:, 2-3 short sentences, no Markdown decoration.",
-  section: "Exactly 2 paragraphs. Each paragraph has 5-6 short sentences of roughly 15-22 words. No heading, list, URL, emoji, or exclamation mark.",
-  bodyMarkdown: "Code assembles exactly 4 fixed H2 headings with 2 paragraphs each. Target 800-1100 words before Sources.",
+  lead: "Plain text, 2-3 short sentences opening from a habit or scene. No Bottom line / TL;DR. No Markdown decoration. No meta vocabulary. No price, volume, channels, or company details.",
+  section: "Exactly 2 paragraphs. Each paragraph has 5-6 short sentences of roughly 15-22 words. No heading, list, URL, emoji, or exclamation mark. No meta vocabulary. No commercial price/channel/company details.",
+  bodyMarkdown: "Code assembles exactly 4 fixed H2 headings with 2 paragraphs each. Target 800-1100 words before Sources. Product memo and Editorial memo are attached by code.",
   glossary: "First mention of a Japanese concept uses romaji (漢字) — gloss once; later mentions use romaji only.",
-  facts: "Use only supplied facts and allowed values; mark unknowns requires verification.",
+  facts: "Use only supplied facts and allowed values. At most one soft hedge in the whole article; unknowns belong in Editorial memo.",
+  hedges: "At most one soft hedge across lead and all sections.",
 } as const;
 
 export const SECTION_ROLE_LABELS: Record<SectionRole, string> = {
@@ -76,7 +80,7 @@ export function buildLeadUserPrompt(input: {
   numbers: string[];
 }): string {
   return JSON.stringify({
-    instruction: "Write only the lead for a JAPAN, THROUGH HER article.",
+    instruction: "Write only the lead for a JAPAN, THROUGH HER article. Open from a habit or scene.",
     requirements: OUTPUT_REQUIREMENTS.lead,
     collectionDate: input.collectionDate,
     category: input.category,
@@ -94,11 +98,14 @@ export function buildSectionUserPrompt(input: {
   heading: string;
   brief: SectionBrief;
   glossaryTerms: Array<{ romaji: string; kanji: string; gloss: string }>;
+  hedgeBudgetRemaining: number;
 }): string {
   return JSON.stringify({
     instruction: `Write only the body paragraphs for section role "${SECTION_ROLE_LABELS[input.role]}". Do not write the heading; code will insert "## ${input.heading}".`,
     requirements: OUTPUT_REQUIREMENTS.section,
     glossary: OUTPUT_REQUIREMENTS.glossary,
+    hedges: OUTPUT_REQUIREMENTS.hedges,
+    hedgeBudgetRemaining: input.hedgeBudgetRemaining,
     collectionDate: input.collectionDate,
     category: input.category,
     role: input.role,
