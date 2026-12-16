@@ -6,6 +6,8 @@ export const SELECTORS = {
   imageUploadMenuItem: 'text=画像をアップロード',
   imageFileInput: 'input[type="file"][accept*="image"]',
   uploadedImage: '.ProseMirror img, figure img, [class*="eyecatch"] img, [class*="Image"] img',
+  imageCropModal: '.CropModal__overlay, .ReactModal__Overlay:has-text("画像のサイズ")',
+  imageCropSaveButton: '.CropModal__overlay button:has-text("保存"), .ReactModal__Overlay button:has-text("保存")',
   imageUploadResponse: /(?:upload|image|oembed|media|assets?|files?)/iu,
   hashtagInput: 'input[placeholder*="ハッシュタグ"], input[placeholder*="タグ"], input[placeholder*="hashtag" i]',
   draftSaveButton: 'button:has-text("下書き保存")',

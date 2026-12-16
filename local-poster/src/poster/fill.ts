@@ -24,6 +24,12 @@ async function uploadEyecatch(page: Page, absoluteImagePath: string): Promise<vo
 
   await fileInput.setInputFiles(absoluteImagePath);
   await Promise.race([uploadedImage, uploadResponse]);
+
+  const cropModal = page.locator(SELECTORS.imageCropModal).first();
+  if (await cropModal.isVisible().catch(() => false)) {
+    await page.locator(SELECTORS.imageCropSaveButton).first().click({ timeout: 15_000 });
+    await cropModal.waitFor({ state: "hidden", timeout: 30_000 });
+  }
 }
 
 export async function fillArticle(page: Page, entry: QueuedArticle, dataDir: string): Promise<void> {
