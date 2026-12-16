@@ -43,16 +43,29 @@ function loginBrowser(rejected = false) {
   const passwordFill = vi.fn();
   const submit = vi.fn();
   const close = vi.fn();
+  const browserClose = vi.fn();
   const never = new Promise<never>(() => {});
+  let currentUrl = "https://note.com/login";
   const page = {
-    goto: vi.fn(),
-    waitForURL: vi.fn(() => rejected ? never : Promise.resolve()),
+    goto: vi.fn(async (url: string) => {
+      currentUrl = url;
+    }),
+    url: () => currentUrl,
+    waitForTimeout: vi.fn(async () => undefined),
+    waitForURL: vi.fn(async () => {
+      if (rejected) return never;
+      currentUrl = "https://note.com/";
+    }),
     locator: vi.fn((selector: string) => ({
       first: () => {
-        if (selector === SELECTORS.loginEmailInput) return { fill: emailFill };
+        if (selector === SELECTORS.loginEmailInput) {
+          return { fill: emailFill, waitFor: vi.fn(async () => undefined) };
+        }
         if (selector === SELECTORS.loginPasswordInput) return { fill: passwordFill };
         if (selector === SELECTORS.loginSubmitButton) return { click: submit };
-        if (selector === SELECTORS.loginError) return { waitFor: vi.fn(() => rejected ? Promise.resolve() : never) };
+        if (selector === SELECTORS.loginError) {
+          return { waitFor: vi.fn(() => rejected ? Promise.resolve() : never) };
+        }
         throw new Error(`Unexpected selector: ${selector}`);
       },
     })),
@@ -62,7 +75,10 @@ function loginBrowser(rejected = false) {
     storageState: vi.fn(async () => ({ cookies: [], origins: [] })),
     close,
   } as unknown as BrowserContext;
-  const browser = { newContext: vi.fn(async () => context) } as unknown as Browser;
+  const browser = {
+    newContext: vi.fn(async () => context),
+    close: browserClose,
+  } as unknown as Browser;
   return { browser, context, emailFill, passwordFill, submit, close };
 }
 

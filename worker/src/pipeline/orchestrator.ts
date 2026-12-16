@@ -3,7 +3,14 @@ import { parseNewsSources } from "../config";
 import type { Env } from "../config";
 import { uploadImage } from "../delivery/r2";
 import { deliverArticle } from "../delivery/webhook";
-import { DEFAULT_MAX_TOKENS, generateArticle } from "../generator/article";
+import {
+  DEFAULT_LEAD_MAX_TOKENS,
+  DEFAULT_SECTION_MAX_TOKENS,
+  DEFAULT_TEMPERATURE,
+  DEFAULT_TITLE_MAX_TOKENS,
+  generateArticle,
+} from "../generator/article";
+import type { GenerationOptions } from "../generator/article";
 import { generateImage } from "../generator/image";
 import { crawlSources } from "./crawler";
 import { filterUnseen, markSeen } from "./dedup";
@@ -46,10 +53,32 @@ function initialMetrics(state: RunState): RunMetrics {
   };
 }
 
-function maxTokens(value: string | undefined): number {
-  if (value === undefined) return DEFAULT_MAX_TOKENS;
+function parseBoundedNumber(
+  value: string | undefined,
+  fallback: number,
+  minimum: number,
+  maximum: number,
+): number {
+  if (value === undefined) return fallback;
   const parsed = Number(value);
-  return Number.isInteger(parsed) && parsed >= 2400 && parsed <= 4000 ? parsed : DEFAULT_MAX_TOKENS;
+  return Number.isFinite(parsed) && parsed >= minimum && parsed <= maximum ? parsed : fallback;
+}
+
+function generationOptions(env: Env): GenerationOptions {
+  const sectionFromLegacy = env.LLM_MAX_TOKENS !== undefined
+    ? parseBoundedNumber(env.LLM_MAX_TOKENS, DEFAULT_SECTION_MAX_TOKENS, 200, 4000)
+    : undefined;
+  return {
+    temperature: parseBoundedNumber(env.LLM_TEMPERATURE, DEFAULT_TEMPERATURE, 0.3, 0.4),
+    leadMaxTokens: parseBoundedNumber(env.LLM_LEAD_MAX_TOKENS, DEFAULT_LEAD_MAX_TOKENS, 80, 300),
+    sectionMaxTokens: parseBoundedNumber(
+      env.LLM_SECTION_MAX_TOKENS,
+      sectionFromLegacy ?? DEFAULT_SECTION_MAX_TOKENS,
+      200,
+      800,
+    ),
+    titleMaxTokens: parseBoundedNumber(env.LLM_TITLE_MAX_TOKENS, DEFAULT_TITLE_MAX_TOKENS, 40, 120),
+  };
 }
 
 export async function runPipeline(
@@ -110,7 +139,7 @@ export async function runPipeline(
       topic,
       articleId,
       startedAt,
-      maxTokens(env.LLM_MAX_TOKENS),
+      generationOptions(env),
     );
     const article = generated.article;
     const source: TokenUsageSource = generated.metrics.source;

@@ -13,17 +13,34 @@ function wordsBetween(minimum: number, maximum: number) {
   };
 }
 
-function hasRefinedHeadings(value: string): boolean {
-  const headings = [...value.matchAll(/^##(?!#)\s+(.+)$/gmu)].map((match) => match[1]?.trim() ?? "");
-  return headings.length >= 3 && headings.length <= 8 && headings.every((heading) =>
-    heading.length <= 100 && countWords(heading) <= 12,
-  );
+export function extractHeadings(value: string): string[] {
+  return [...value.matchAll(/^##(?!#)\s+(.+)$/gmu)].map((match) => match[1]?.trim() ?? "");
 }
 
-function hasSpaciousParagraphs(value: string): boolean {
-  const paragraphs = value.split(/\n\s*\n/u).map((paragraph) => paragraph.trim())
+function nonHeadingParagraphs(value: string): string[] {
+  return value.split(/\n\s*\n/u).map((paragraph) => paragraph.trim())
     .filter((paragraph) => paragraph && !paragraph.startsWith("#"));
-  return paragraphs.length >= 6 && paragraphs.every((paragraph) => countWords(paragraph) <= 180);
+}
+
+function hasExactlyFourHeadings(value: string): boolean {
+  const headings = extractHeadings(value);
+  return headings.length === 4 && headings.every((heading) => {
+    const words = countWords(heading);
+    return words >= 3 && words <= 8 && heading.length <= 100;
+  });
+}
+
+function hasFourSectionsTwoParagraphs(value: string): boolean {
+  const sections = value.split(/^##(?!#)\s+.+$/mu).map((part) => part.trim()).filter(Boolean);
+  if (sections.length !== 4) return false;
+  return sections.every((section) => {
+    const paragraphs = nonHeadingParagraphs(section);
+    return paragraphs.length === 2
+      && paragraphs.every((paragraph) => {
+        const sentences = paragraph.match(/[^.!?]+[.!?]?/gu)?.map((item) => item.trim()).filter(Boolean) ?? [];
+        return sentences.length >= 4 && sentences.length <= 7 && countWords(paragraph) <= 180;
+      });
+  });
 }
 
 function hasNoRepeatedShingles(value: string): boolean {
@@ -38,16 +55,72 @@ function hasNoRepeatedShingles(value: string): boolean {
   return true;
 }
 
+const GLOSSARY_PATTERN = /([A-Za-z][A-Za-z0-9-]*)\s*\(([\u3400-\u9FFF々〆ヵヶー]+)\)\s*[—–\-−]\s*([^\n.]+)/gu;
+
+/** Validate first-mention glossary form and reject repeated kanji definitions. */
+export function hasValidGlossaryUsage(value: string): boolean {
+  const definitions = [...value.matchAll(GLOSSARY_PATTERN)];
+  const seenKanji = new Set<string>();
+  const seenRomaji = new Set<string>();
+  for (const match of definitions) {
+    const romaji = (match[1] ?? "").toLowerCase();
+    const kanji = match[2] ?? "";
+    const gloss = (match[3] ?? "").trim();
+    if (!romaji || !kanji || gloss.length < 2) return false;
+    if (seenKanji.has(kanji) || seenRomaji.has(romaji)) return false;
+    seenKanji.add(kanji);
+    seenRomaji.add(romaji);
+  }
+  // Any leftover "romaji (kanji)" without an em/en dash gloss is malformed.
+  const bare = [...value.matchAll(/[A-Za-z][A-Za-z0-9-]*\s*\([\u3400-\u9FFF々〆ヵヶー]+\)(?!\s*[—–\-−])/gu)];
+  return bare.length === 0;
+}
+
+function hasNoHypeOrTouristMotifs(value: string): boolean {
+  if (/[!！]/u.test(value)) return false;
+  if (/[\u{1F300}-\u{1FAFF}]/u.test(value)) return false;
+  return !/\bMount Fuji\b|\bcherry blossoms?\b|\btorii\b/iu.test(value);
+}
+
 const bodyBaseSchema = z.string().min(1)
   .refine((value) => /^##\s+\S+/mu.test(value), "bodyMarkdown must contain H2 headings");
 
-const leadSchema = z.string().min(1).regex(/^(?:Bottom line:|TL;DR:)/u);
+export const leadSchema = z.string().min(1)
+  .regex(/^(?:Bottom line:|TL;DR:)/u, "lead must start with Bottom line: or TL;DR:")
+  .refine((value) => !/[*_`#]/u.test(value), "lead must be plain text without Markdown decoration")
+  .refine((value) => {
+    const sentences = value.replace(/^(?:Bottom line:|TL;DR:)\s*/u, "")
+      .match(/[^.!?]+[.!?]/gu);
+    return (sentences?.length ?? 0) >= 2 && (sentences?.length ?? 0) <= 3;
+  }, "lead must contain 2-3 sentences")
+  .refine(hasNoHypeOrTouristMotifs, "lead must avoid hype, emoji, and tourist motifs");
+
+export const sectionBodySchema = z.string().min(1)
+  .refine((value) => !/^#/mu.test(value.trim()), "section must not include a heading")
+  .refine((value) => !/```/u.test(value), "section must not include a code fence")
+  .refine((value) => !/https?:\/\//iu.test(value), "section must not contain URLs")
+  .refine((value) => {
+    const paragraphs = nonHeadingParagraphs(value);
+    return paragraphs.length === 2;
+  }, "section must contain exactly 2 paragraphs")
+  .refine((value) => {
+    const paragraphs = nonHeadingParagraphs(value);
+    return paragraphs.every((paragraph) => {
+      const sentences = paragraph.match(/[^.!?]+[.!?]?/gu)?.map((item) => item.trim()).filter(Boolean) ?? [];
+      return sentences.length >= 4 && sentences.length <= 7;
+    });
+  }, "each section paragraph should have about 5-6 sentences")
+  .refine(hasNoHypeOrTouristMotifs, "section must avoid hype, emoji, and tourist motifs")
+  .refine(hasValidGlossaryUsage, "glossary terms must use romaji (漢字) — gloss once");
+
 const markdownBodySchema = bodyBaseSchema
   .refine((value) => !/https?:\/\//iu.test(value), "bodyMarkdown must not contain generated URLs")
-  .refine(hasRefinedHeadings, "bodyMarkdown must use 3-8 refined H2 headings of at most 12 words each")
-  .refine(hasSpaciousParagraphs, "bodyMarkdown must use at least 6 short non-heading paragraphs")
+  .refine(hasExactlyFourHeadings, "bodyMarkdown must use exactly 4 H2 headings of 3-8 words")
+  .refine(hasFourSectionsTwoParagraphs, "bodyMarkdown must use 4 sections with exactly 2 paragraphs each")
   .refine(hasNoRepeatedShingles, "bodyMarkdown must not repeat phrases or paragraphs")
-  .refine(wordsBetween(800, 1400), "bodyMarkdown must contain 800 to 1400 words before Sources");
+  .refine(hasNoHypeOrTouristMotifs, "bodyMarkdown must avoid hype, emoji, and tourist motifs")
+  .refine(hasValidGlossaryUsage, "glossary terms must use romaji (漢字) — gloss once")
+  .refine(wordsBetween(800, 1100), "bodyMarkdown must contain 800 to 1100 words before Sources");
 
 export const markdownArticleSchema = z.object({
   lead: leadSchema,
@@ -56,17 +129,20 @@ export const markdownArticleSchema = z.object({
 
 export type MarkdownArticle = z.infer<typeof markdownArticleSchema>;
 
+export const titleSchema = z.string().min(60).max(100)
+  .refine((value) => !/[!！]|\p{Extended_Pictographic}/u.test(value), "title must avoid hype and emoji");
+
 export const generatedArticleSchema = z.object({
   version: z.literal("1"),
   imagePrompt: z.string().min(1),
   id: z.string().regex(ULID_PATTERN),
   generatedAt: z.iso.datetime(),
   article: z.object({
-    title: z.string().min(60).max(100),
+    title: titleSchema,
     lead: leadSchema,
     bodyMarkdown: bodyBaseSchema
       .refine((value) => /^#{0,3}\s*Sources:\s*$/mu.test(value), "bodyMarkdown must contain a Sources section")
-      .refine(wordsBetween(800, 1500), "bodyMarkdown must contain 800 to 1500 words"),
+      .refine(wordsBetween(800, 1200), "bodyMarkdown must contain 800 to 1200 words"),
     hashtags: z.array(z.string().regex(/^[a-z0-9][a-z0-9-]*$/u)).min(3).max(5),
     estimatedReadMinutes: z.number().int().min(1).max(30),
     sources: z.array(z.object({

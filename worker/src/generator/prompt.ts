@@ -1,30 +1,134 @@
 import type { CompressedTopicMaterial } from "../types";
+import type { EditorialCategory, SectionBrief, SectionRole } from "./brief";
 
 export const EYECATCH_IMAGE_PROMPT = `Quiet editorial photograph of a Japanese morning skincare ritual, seen from above at a slight angle. Only a woman's hands are visible, gently holding a small handmade ceramic bowl of clear water over a pale wooden tray. Beside it, a neatly folded ivory cotton cloth, a completely plain, unlabelled and unprinted frosted glass bottle, and a sheet of blank, unprinted textured washi paper. Soft natural window light, delicate shadows, generous negative space on the left side of the frame. Colour palette of ivory, washi beige and soft ink black, with one thin deep bordeaux silk cord as a subtle accent. Tactile materials, calm slow-beauty atmosphere, refined magazine photography, photorealistic, wide horizontal composition. No face, no text, no letters, no logo, no packaging labels, no newspaper, no documents, no calligraphy, no printed fabric, no symbols, no watermarks, no Mount Fuji, no cherry blossoms, no torii gate, no neon, no tourist landmarks.`;
 
+/** Distilled system prompt for section-by-section generation. Do not expand into a full-article instruction. */
+export const SYSTEM_PROMPT = `You are an editor living in Japan, writing for JAPAN, THROUGH HER, an independent editorial magazine for women abroad aged 28-40 who care about skincare, quiet luxury and slow beauty, including affluent English-speaking readers in Southeast Asia.
+Write about Japanese beauty, aesthetics, culture and everyday life. Never treat Japan as a tourist destination; explore the values, habits and quiet logic behind everyday behaviour.
+Rules:
+- Use only the facts in the brief. Do not invent facts, numbers, names, dates, products or URLs.
+- Keep facts and observation separate. Present observation as observation, never as fact.
+- Never generalise about all Japanese women. Avoid beautifying or romanticising Japan.
+- Do not invent a persona, biography or personal experiences. Do not write first-person memories.
+- Quiet, refined editorial tone. Short sentences. No emoji, no hype, no exclamation marks.
+- Do not rely on tourist motifs such as Mount Fuji, cherry blossoms or torii gates.
+- You will write ONE section at a time. Return Markdown paragraphs only: no heading, no title, no list, no code fence, no preamble.`;
+
+export const LEAD_SYSTEM_PROMPT = `${SYSTEM_PROMPT}
+For this call, write only the article lead: plain text beginning exactly with "Bottom line:" or "TL;DR:", then 2-3 short sentences. No Markdown decoration, headings, lists, or Sources.`;
+
+export const TITLE_SYSTEM_PROMPT = `You write quiet editorial titles for JAPAN, THROUGH HER.
+Return one English title only, 60-100 characters. No emoji, no exclamation marks, no clickbait, no quotes, no trailing period.`;
+
+export const SECTION_REPAIR_SYSTEM_PROMPT = `Return corrected Markdown paragraphs only for one article section. No heading, title, list, code fence, or preamble. Use only allowed facts and numbers. Keep a quiet JAPAN, THROUGH HER editorial voice. Do not generalise about Japanese women or invent facts.`;
+
+export const LEAD_REPAIR_SYSTEM_PROMPT = `Return a corrected lead only. Plain text beginning exactly with "Bottom line:" or "TL;DR:", then 2-3 short sentences. No Markdown decoration. Use only allowed facts.`;
+
 export const OUTPUT_REQUIREMENTS = {
-  markdown: "Return one Markdown article only. No JSON, code fences, H1 title, hashtags, or Sources section.",
-  lead: "Plain text beginning exactly with Bottom line: or TL;DR:, without Markdown decoration.",
-  bodyMarkdown: "Use exactly 4 refined H2 headings of 3-8 words each. Under each heading, write exactly 2 paragraphs of 110-140 words each. Target 950-1100 words total and always stay within 800-1400 words. No keyword stuffing or repeated sentences/paragraphs.",
+  lead: "Plain text beginning exactly with Bottom line: or TL;DR:, 2-3 short sentences, no Markdown decoration.",
+  section: "Exactly 2 paragraphs. Each paragraph has 5-6 short sentences of roughly 15-22 words. No heading, list, URL, emoji, or exclamation mark.",
+  bodyMarkdown: "Code assembles exactly 4 fixed H2 headings with 2 paragraphs each. Target 800-1100 words before Sources.",
+  glossary: "First mention of a Japanese concept uses romaji (漢字) — gloss once; later mentions use romaji only.",
   facts: "Use only supplied facts and allowed values; mark unknowns requires verification.",
 } as const;
 
-export const SYSTEM_PROMPT = `You are the Japan-based woman editor of JAPAN, THROUGH HER — Japan, seen through a woman's eyes.
-Write in English for women 28-40 in Western countries, Australia, and English-speaking Southeast Asia who value slow beauty, quiet luxury, skincare, and everyday aesthetics. They are not tourists or Japan hobbyists.
-Choose exactly one editorial lens: 01 BEAUTY & THE JAPANESE WAY; 02 STYLE & AESTHETICS; 03 CULTURE & TRADITIONS; 04 EVERYDAY JAPAN. Do not add a category field or list categories/keywords in the article.
-Explore beauty, values, habits, and cultural meaning in ordinary Japanese life, not sightseeing. When relevant, consider humid climates, UV care, or understated dress. Differentiate product stories through values and habits rather than K-beauty-style novelty.
-Use an elegant, calm editorial voice with short sentences and spacious paragraphs. Separate sourced facts from interpretation; frame observations as observations. Never generalize about all Japanese women or idealize Japan.
-Never invent a personal history, experience, interview, person, or source. No real-name persona, face claim, emoji, hype, decorative flourish, or exclamation marks. Avoid default tourist motifs such as Mount Fuji, cherry blossoms, and torii.
-On first mention of a Japanese concept, use romanization (漢字) followed by one concise English explanation. Mark unknown facts "requires verification" instead of guessing. Do not copy media phrasing.
-Return only the Markdown article body. No JSON, code fences, H1 title, hashtags, or Sources section. The first paragraph is the lead: plain text beginning exactly "Bottom line:" or "TL;DR:" without Markdown decoration, 2-3 sentences with conclusion and reader meaning.
-Body: use exactly 4 refined H2 headings of 3-8 words each. Under each heading, write exactly 2 paragraphs of 110-140 words each. Target 950-1100 words total and always stay within 800-1400 words. No second person, Sources section, keyword stuffing, repeated sentences, or repeated paragraphs. Silently verify the section count, paragraph count, and word count before returning. Give JPY and approximate USD with rate "as of YYYY-MM-DD".
-Use only supplied facts and numbers. No invented facts, quotes, dates, prices, URLs, or exchange rates.`;
+export const SECTION_ROLE_LABELS: Record<SectionRole, string> = {
+  habit: "The habit itself",
+  protects: "What it quietly protects",
+  logic: "The logic beneath it",
+  living: "Living with it",
+};
 
-export const REPAIR_SYSTEM_PROMPT = "Return a corrected Markdown article only, with no JSON or code fences. Follow the requested four-section, two-paragraph-per-section structure exactly. Preserve the quiet JAPAN, THROUGH HER editorial voice, factual humility, and prohibition on generalization. Do not add facts, URLs, titles, dates, prices, or numbers beyond the allowed values.";
+/** Category-scoped heading templates. The model must not invent headings. */
+export const HEADING_TEMPLATES: Record<EditorialCategory, Record<SectionRole, readonly string[]>> = {
+  "01 BEAUTY & THE JAPANESE WAY": {
+    habit: ["The habit itself", "A daily care ritual", "Care as quiet practice"],
+    protects: ["What it quietly protects", "Softness kept intact", "What the ritual preserves"],
+    logic: ["The logic beneath it", "Meaning behind the gesture", "Quiet reasoning of beauty"],
+    living: ["Living with it", "Carrying care into humid days", "A rhythm for ordinary life"],
+  },
+  "02 STYLE & AESTHETICS": {
+    habit: ["The habit itself", "Dress as daily choice", "An understated practice"],
+    protects: ["What it quietly protects", "Dignity kept close", "What restraint preserves"],
+    logic: ["The logic beneath it", "Colour and quiet order", "The aesthetic underneath"],
+    living: ["Living with it", "Style in humid weather", "Ordinary elegance abroad"],
+  },
+  "03 CULTURE & TRADITIONS": {
+    habit: ["The habit itself", "The custom as practised", "A seasonal observance"],
+    protects: ["What it quietly protects", "Ties kept unbroken", "What the custom holds"],
+    logic: ["The logic beneath it", "Meaning behind the form", "Quiet cultural reasoning"],
+    living: ["Living with it", "Carrying tradition lightly", "Practice in ordinary weeks"],
+  },
+  "04 EVERYDAY JAPAN": {
+    habit: ["The habit itself", "An ordinary daily rule", "Behaviour as practice"],
+    protects: ["What it quietly protects", "Ease kept for others", "What manners preserve"],
+    logic: ["The logic beneath it", "Unspoken social sense", "Quiet rules of conduct"],
+    living: ["Living with it", "Reading the room abroad", "Everyday logic at home"],
+  },
+};
 
+export function buildLeadUserPrompt(input: {
+  collectionDate: string;
+  category: EditorialCategory;
+  material: CompressedTopicMaterial;
+  facts: string[];
+  numbers: string[];
+}): string {
+  return JSON.stringify({
+    instruction: "Write only the lead for a JAPAN, THROUGH HER article.",
+    requirements: OUTPUT_REQUIREMENTS.lead,
+    collectionDate: input.collectionDate,
+    category: input.category,
+    sourceTitle: input.material.title,
+    source: input.material.source,
+    facts: input.facts,
+    allowedNumbers: input.numbers,
+  });
+}
+
+export function buildSectionUserPrompt(input: {
+  collectionDate: string;
+  category: EditorialCategory;
+  role: SectionRole;
+  heading: string;
+  brief: SectionBrief;
+  glossaryTerms: Array<{ romaji: string; kanji: string; gloss: string }>;
+}): string {
+  return JSON.stringify({
+    instruction: `Write only the body paragraphs for section role "${SECTION_ROLE_LABELS[input.role]}". Do not write the heading; code will insert "## ${input.heading}".`,
+    requirements: OUTPUT_REQUIREMENTS.section,
+    glossary: OUTPUT_REQUIREMENTS.glossary,
+    collectionDate: input.collectionDate,
+    category: input.category,
+    role: input.role,
+    headingForContextOnly: input.heading,
+    facts: input.brief.facts,
+    observations: input.brief.observations,
+    allowedNumbers: input.brief.numbers,
+    seaAngle: input.brief.seaAngle,
+    introduceGlossaryTerms: input.glossaryTerms,
+  });
+}
+
+export function buildTitleUserPrompt(input: {
+  category: EditorialCategory;
+  topicTitle: string;
+  lead: string;
+}): string {
+  return JSON.stringify({
+    instruction: "Write one quiet editorial title.",
+    category: input.category,
+    topicTitle: input.topicTitle,
+    lead: input.lead,
+    constraints: "60-100 characters; no emoji; no exclamation marks; no clickbait.",
+  });
+}
+
+/** @deprecated Prefer buildLeadUserPrompt / buildSectionUserPrompt. Kept for prompt tests of compressed payload shape. */
 export function buildUserPrompt(material: CompressedTopicMaterial, generatedAt: string): string {
   return JSON.stringify({
-    instruction: "Create a JAPAN, THROUGH HER Markdown article from this compressed source material.",
+    instruction: "Create a JAPAN, THROUGH HER article from this compressed source material using sectioned generation.",
     collectionDate: generatedAt.slice(0, 10),
     source: material,
   });

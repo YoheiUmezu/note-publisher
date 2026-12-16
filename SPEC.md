@@ -223,26 +223,28 @@ NEWS_SOURCES_JSON = '[{"name":"prtimes","url":"https://prtimes.jp/index.rdf"},{"
 
 ### 3.5 英語記事生成プロンプトの要件
 
-**編集ブランド**: 独立系エディトリアルメディア `JAPAN, THROUGH HER`（Japan, seen through a woman's eyes）として、日本在住の女性編集者の視点で英語記事を作成する。読者は欧米・豪州および英語圏東南アジアの 28〜40 歳女性で、slow beauty・quiet luxury・スキンケア・日常の美学に関心を持つ。観光客向けの紹介や日本マニア向けの内容にはしない。
+**編集ブランド**: 独立系エディトリアルメディア `JAPAN, THROUGH HER` として、日本在住の編集者の視点で英語記事を作成する。読者は欧米・豪州および英語圏東南アジアの 28〜40 歳女性で、slow beauty・quiet luxury・スキンケア・日常の美学に関心を持つ。観光客向けの紹介や日本マニア向けの内容にはしない。
 
-- 4 カテゴリー（BEAUTY & THE JAPANESE WAY / STYLE & AESTHETICS / CULTURE & TRADITIONS / EVERYDAY JAPAN）を記事の切り口とし、JSON 項目は追加しない
-- 上品で静かな英語、短い文と余白のある段落、格調ある H2/H3 を使う
+- 4 カテゴリー（`01 BEAUTY & THE JAPANESE WAY` / `02 STYLE & AESTHETICS` / `03 CULTURE & TRADITIONS` / `04 EVERYDAY JAPAN`）をコード側で選定する。JSON 項目としては追加しない
+- 見出しはモデルに自由生成させず、カテゴリー別テンプレート（`HEADING_TEMPLATES`）から選ぶ
+- 上品で静かな英語、短い文と余白のある段落を使う
 - 事実と考察を区別し、日本人女性の一般化・日本の美化・架空の人物や体験談を禁止する
 - 絵文字・派手な装飾・煽り・感嘆符、富士山・桜・鳥居などの観光パンフレット的な定型表現を避ける
-- 日本の概念は初出時にローマ字（漢字）と短い英語説明を添える。不明な事実は推測せず `requires verification` と記す
+- 日本の概念は初出時に `romaji (漢字) — gloss` 形式で一度だけ説明し、以降はローマ字のみ。コードでも検証する
 - 英語記事のみ生成し、日本語版や過去記事全文は出力しない
 
-**呼び出し**: `AI.run(LLM_MODEL, { messages, max_tokens, temperature: 0.1 })` とし、JSON mode は使わない。LLM にはリードと Markdown 本文だけを生成させ、タイトル・ハッシュタグ・読了時間・ID・meta・Sources・imagePrompt・最終 JSON をコードで組み立てる。
+**生成方式（セクション分割）**: 1 回で全文を書かせない。構成はリード（2〜3 文）＋セクション 4 つ。各セクションは 2 段落、各段落はおおむね 5〜6 文、1 文は短め（目安 15〜22 語）。本文全体は 800〜1,100 語を目標とする。セクション役割は固定:
 
-**システムプロンプトに必ず含める要件**（`generator/prompt.ts` に定数化）:
+1. **The habit itself**（習慣・風習そのもの。事実中心）
+2. **What it quietly protects**（背景の価値観）
+3. **The logic beneath it**（美意識・文化的意味。観察は観察として）
+4. **Living with it**（読者の暮らしへの接続。`seaAngle` があればここで使う）
 
-1. **結論ファースト**: 第 1 段落に "Bottom line / TL;DR"（2〜3 文）で結論と読者への意味を明示
-2. **語数**: 800〜1,500 words（note の英語記事として実用的な分量）
-3. **通貨併記**: 金額は必ず日本円と USD 併記（為替レートは本文中で「as of <収集日>」と明記、概算でよい）
-4. **固有名詞の噛み砕き**: 地名・施設名・制度名には初出時に英語の簡潔な説明を付ける。日本の美容・文化概念はローマ字（漢字）と一文の英語説明を添える
-5. **参考元 URL の明記**: 記事末尾の `Sources:` セクションと `sources` はコードで付与する。LLM には生成させず、許可した原 URL とタイトルのみを使用
-6. **文体**: 第二人称不使用。JAPAN, THROUGH HER の静かなエディトリアル調、短い文・余白のある段落・格調ある H2/H3 見出し構造（本文は Markdown）
-7. **Markdown 出力厳密遵守**。JSON・コードフェンス・H1 タイトル・ハッシュタグ・Sources を出力させず、最終 JSON は下記スキーマへコードで適合させる
+各セクションには割り当てた事実と観察だけを渡し、同じ事実を複数セクションに渡さない（`generator/brief.ts`）。
+
+**呼び出し**: `AI.run(LLM_MODEL, { messages, max_tokens, temperature })` とし、JSON mode は使わない。既定は `temperature` 0.35（許容 0.3〜0.4）、リード `max_tokens` 150、セクション `max_tokens` 450、タイトル `max_tokens` 80。モデル名は `LLM_MODEL` で変更可能。LLM にはリード／各セクション段落／短いタイトルだけを生成させ、見出し・ハッシュタグ・読了時間・ID・meta・Sources・imagePrompt・最終 JSON をコードで組み立てる。
+
+**システムプロンプト**（`generator/prompt.ts` の蒸留版 `SYSTEM_PROMPT` を単一情報源とする）: セクション単位で Markdown 段落のみを返すこと、事実のみ使用、観察と事実の分離、一般化禁止、ペルソナ禁止、観光モチーフ禁止を明示する。
 
 **出力 JSON スキーマ**（`generator/schema.ts` が単一情報源。ローカル側の受信スキーマと同じものを shared にしない — 両者は別パッケージであり、バージョン `version: "1"` で互換性を管理する）:
 
@@ -252,9 +254,9 @@ NEWS_SOURCES_JSON = '[{"name":"prtimes","url":"https://prtimes.jp/index.rdf"},{"
   "id": "01JXXXXXXXXXXXXXXXXXXXXXX",
   "generatedAt": "2026-12-07T00:02:11Z",
   "article": {
-    "title": "string (60〜100 chars, SEO, click-worthy but no clickbait)",
-    "lead": "string (Bottom line, 2〜3 文)",
-    "bodyMarkdown": "string (800〜1500 words, Markdown with H2/H3)",
+    "title": "string (60〜100 chars, quiet editorial, no clickbait)",
+    "lead": "string (Bottom line / TL;DR, 2〜3 文)",
+    "bodyMarkdown": "string (800〜1100 words before Sources; exactly 4 templated H2 + 2 paragraphs each)",
     "hashtags": ["string, 3〜5 個, 英語 lowercase, #なし"],
     "sources": [{ "title": "string", "url": "string(https)" }],
     "estimatedReadMinutes": 5
@@ -268,7 +270,7 @@ NEWS_SOURCES_JSON = '[{"name":"prtimes","url":"https://prtimes.jp/index.rdf"},{"
 }
 ```
 
-**検証とリトライ**: 生成後に `schema.ts` の Zod スキーマで検証。失敗時は最大 2 回リトライ（`MAX_LLM_RETRIES=2`）。構造エラーは不正 Markdown・短い検証エラー・許可 URL/タイトル/重要数値だけを送り、内容不足は圧縮済み素材から再構成する。元素材全文や内容修復前の長文は再送せず、新しい事実・URL・数値の追加を禁止する。本文は 4 つの H2 と各 2 段落を基本とし、見出し数・長さ・段落数・語数・繰り返しを Zod で検証する。`temperature=0.1`、`max_tokens` はデフォルト 3200 とし、ID・meta・Sources・imagePrompt はコードで付与する。リード形式は Zod と正規化で検証する。トークン使用量と再生成理由を `run:metrics:<runId>` に記録する。それでも失敗なら `run:state = failed` + 通知し、記事を送信しない。連続失敗 3 回で LLM 呼び出し自体をスキップするサーキットブレーカーは Phase 4 以降の拡張。
+**検証とリトライ**: リード・各セクション・最終組立を `schema.ts` の Zod で検証。ピース単位で最大 2 回リトライ（`MAX_LLM_RETRIES=2`）。修復時は当該ピースの不正出力・短い検証エラー・割り当て済み事実／数値だけを送り、新しい事実・URL・数値の追加を禁止する。見出し数・段落数・語数・繰り返し・用語集形式・煽り／観光モチーフを Zod で検証する。ID・meta・Sources・imagePrompt はコードで付与する。トークン使用量と再生成理由を `run:metrics:<runId>` に記録する。それでも失敗なら `run:state = failed` + 通知し、記事を送信しない。連続失敗 3 回で LLM 呼び出し自体をスキップするサーキットブレーカーは Phase 4 以降の拡張。
 
 ### 3.6 画像生成とローカルへの受け渡し
 

@@ -10,7 +10,12 @@ export interface Env {
   IMAGE_MODEL: string;
   IMAGE_WIDTH?: string;
   IMAGE_HEIGHT?: string;
+  /** @deprecated Prefer LLM_SECTION_MAX_TOKENS. Accepted as a section-token override for compatibility. */
   LLM_MAX_TOKENS?: string;
+  LLM_TEMPERATURE?: string;
+  LLM_LEAD_MAX_TOKENS?: string;
+  LLM_SECTION_MAX_TOKENS?: string;
+  LLM_TITLE_MAX_TOKENS?: string;
   DRY_RUN?: string;
   REDELIVERY_SECRET?: string;
   NEWS_SOURCES_JSON: string;

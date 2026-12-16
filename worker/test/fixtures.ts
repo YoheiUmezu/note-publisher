@@ -7,21 +7,39 @@ export const topic: Topic = {
   url: "https://Example.com/news/rail-pass",
   source: "prtimes",
   publishedAt: "2026-12-07T00:00:00.000Z",
-  description: "A regional railway announced a seasonal pass for international visitors.",
+  description: "A regional railway announced a seasonal pass for international visitors. Tickets cost ¥5,800 and each session lasts 90 minutes.",
 };
 
-const editorialBody = [
-  "The meaning of daily care",
-  "Texture and routine",
-  "Fragrance in close proximity",
-  "A quiet editorial perspective",
-].map((heading, section) => {
-  const paragraph = (start: number) => Array.from(
-    { length: 100 },
-    (_, index) => `detail${section}-${start + index}`,
-  ).join(" ");
-  return `## ${heading}\n\n${paragraph(0)}\n\n${paragraph(100)}`;
-}).join("\n\n");
+const SECTION_HEADINGS = [
+  "The habit itself",
+  "What it quietly protects",
+  "The logic beneath it",
+  "Living with it",
+] as const;
+
+function sentence(label: string, index: number): string {
+  const tag = `${label}${index}`;
+  return `Word${tag}a word${tag}b word${tag}c word${tag}d word${tag}e word${tag}f word${tag}g word${tag}h word${tag}i word${tag}j word${tag}k word${tag}l word${tag}m word${tag}n word${tag}o word${tag}p word${tag}q word${tag}r word${tag}s word${tag}t.`;
+}
+
+function paragraph(label: string, start: number): string {
+  return Array.from({ length: 5 }, (_, offset) => sentence(label, start + offset)).join(" ");
+}
+
+function sectionBody(label: string): string {
+  return `${paragraph(label, 1)}\n\n${paragraph(label, 6)}`;
+}
+
+export const editorialHeadings = [...SECTION_HEADINGS];
+
+export const editorialBody = SECTION_HEADINGS
+  .map((heading, index) => `## ${heading}\n\n${sectionBody(`s${index}`)}`)
+  .join("\n\n");
+
+export const validLead =
+  "Bottom line: A new pass makes regional rail travel simpler. International visitors can plan fewer individual tickets. The change is practical rather than scenic.";
+
+export const validSectionBodies = SECTION_HEADINGS.map((_, index) => sectionBody(`s${index}`));
 
 export const validArticle: GeneratedArticle = {
   version: "1",
@@ -29,7 +47,7 @@ export const validArticle: GeneratedArticle = {
   generatedAt: "2026-12-07T00:02:11.000Z",
   article: {
     title: "Japan's New Regional Rail Pass Makes Winter Travel Easier for Visitors",
-    lead: "Bottom line: A new pass makes regional rail travel simpler. International visitors can plan fewer individual tickets.",
+    lead: validLead,
     bodyMarkdown: `${editorialBody}\n\n## Sources:\n\n- [Railway announcement](https://example.com/news/rail-pass)`,
     hashtags: ["japan", "travel", "railways"],
     sources: [{ title: "Railway announcement", url: "https://example.com/news/rail-pass" }],

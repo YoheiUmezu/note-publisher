@@ -1,11 +1,16 @@
 import { describe, expect, it, vi } from "vitest";
 import type { Env } from "../src/config";
-import { generateArticle } from "../src/generator/article";
+import {
+  DEFAULT_LEAD_MAX_TOKENS,
+  DEFAULT_SECTION_MAX_TOKENS,
+  DEFAULT_TEMPERATURE,
+  generateArticle,
+} from "../src/generator/article";
 import { compressTopic } from "../src/generator/material";
 import { runPipeline } from "../src/pipeline/orchestrator";
 import type { PipelineDependencies } from "../src/pipeline/orchestrator";
 import type { RunMetrics, RunState, Topic } from "../src/types";
-import { topic, validMarkdown } from "./fixtures";
+import { topic, validLead, validSectionBodies } from "./fixtures";
 
 vi.mock("../src/generator/image", () => ({ generateImage: vi.fn() }));
 
@@ -13,6 +18,31 @@ const validationTopic: Topic = {
   ...topic,
   description: `A regional railway announced a seasonal pass for international visitors. ${"The announcement includes planning background for regional travel. ".repeat(80)} Tickets cost ¥5,800 from 2027-01-16 and each visit lasts 90 minutes.`,
 };
+
+function mockAi() {
+  const sections = [...validSectionBodies];
+  let leadAttempts = 0;
+  return vi.fn(async (_model: string, request: { messages: Array<{ content: string }>; max_tokens?: number }) => {
+    const system = request.messages[0]?.content ?? "";
+    if (system.includes("article lead") || system.includes("corrected lead")) {
+      leadAttempts += 1;
+      if (leadAttempts === 1) {
+        return { response: "{}", usage: { prompt_tokens: 40, completion_tokens: 10 } };
+      }
+      return { response: validLead, usage: { prompt_tokens: 50, completion_tokens: 70 } };
+    }
+    if (system.includes("editorial titles")) {
+      return {
+        response: "Quiet regional rail planning through a measured editorial lens today",
+        usage: { prompt_tokens: 20, completion_tokens: 30 },
+      };
+    }
+    return {
+      response: sections.shift() ?? validSectionBodies[0]!,
+      usage: { prompt_tokens: 80, completion_tokens: 180 },
+    };
+  });
+}
 
 function validationEnvironment() {
   const values = new Map<string, string>();
@@ -28,11 +58,7 @@ function validationEnvironment() {
     }),
     delete: vi.fn(),
   } as unknown as KVNamespace;
-  const ai = {
-    run: vi.fn()
-      .mockResolvedValueOnce({ response: "{}", usage: { prompt_tokens: 400, completion_tokens: 100 } })
-      .mockResolvedValueOnce({ response: validMarkdown, usage: { prompt_tokens: 500, completion_tokens: 1500 } }),
-  };
+  const ai = { run: mockAi() };
   const env = {
     AI: ai,
     KV: kv,
@@ -48,7 +74,10 @@ function validationEnvironment() {
     R2_SECRET_ACCESS_KEY: "validation",
     R2_BUCKET_NAME: "validation",
     DRY_RUN: "true",
-    LLM_MAX_TOKENS: "3200",
+    LLM_TEMPERATURE: "0.35",
+    LLM_LEAD_MAX_TOKENS: "150",
+    LLM_SECTION_MAX_TOKENS: "450",
+    LLM_TITLE_MAX_TOKENS: "80",
   } as Env;
   return { env, values, transitions, ai };
 }
@@ -77,7 +106,9 @@ describe("sanitized dry-run validation", () => {
         input: metrics.inputTokens,
         output: metrics.outputTokens,
         source: metrics.tokenUsageSource,
-        maxTokensSetting: 3200,
+        leadMaxTokens: DEFAULT_LEAD_MAX_TOKENS,
+        sectionMaxTokens: DEFAULT_SECTION_MAX_TOKENS,
+        temperature: DEFAULT_TEMPERATURE,
       },
       regeneration: { count: metrics.regenerationCount, reasons: metrics.regenerationReasons },
       compression: {
@@ -91,16 +122,18 @@ describe("sanitized dry-run validation", () => {
     };
     console.log(JSON.stringify(report, null, 2));
     expect(state.status).toBe("dry_run");
-    expect(metrics.inputTokens).toBe(900);
-    expect(metrics.outputTokens).toBe(1600);
+    expect(metrics.inputTokens).toBeGreaterThan(0);
+    expect(metrics.outputTokens).toBeGreaterThan(0);
     expect(metrics.tokenUsageSource).toBe("measured");
     expect(metrics.regenerationCount).toBe(1);
-    expect(metrics.regenerationReasons[0]).toContain("structure:");
+    expect(metrics.regenerationReasons[0]).toContain("lead:");
     expect(transitions.at(-1)?.status).toBe("dry_run");
     expect(uploadImage).not.toHaveBeenCalled();
     expect(deliverArticle).not.toHaveBeenCalled();
     expect([...values.keys()].filter((key) => key.startsWith("seen:url:"))).toEqual([]);
-    expect(ai.run).toHaveBeenCalledTimes(2);
-    expect(ai.run.mock.calls[0]?.[1]).toMatchObject({ max_tokens: 3200 });
+    // lead fail + lead ok + 4 sections + title = 7
+    expect(ai.run).toHaveBeenCalledTimes(7);
+    expect(ai.run.mock.calls[0]?.[1]).toMatchObject({ max_tokens: DEFAULT_LEAD_MAX_TOKENS, temperature: DEFAULT_TEMPERATURE });
+    expect(ai.run.mock.calls.some((call) => call[1]?.max_tokens === DEFAULT_SECTION_MAX_TOKENS)).toBe(true);
   });
 });

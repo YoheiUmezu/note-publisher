@@ -1,14 +1,57 @@
 import { describe, expect, it, vi } from "vitest";
 import {
+  assembleBodyMarkdown,
   buildEditorialTitle,
   buildHashtags,
   completeArticle,
-  DEFAULT_MAX_TOKENS,
+  DEFAULT_LEAD_MAX_TOKENS,
+  DEFAULT_SECTION_MAX_TOKENS,
+  DEFAULT_TEMPERATURE,
   extractMarkdownArticle,
   generateArticle,
 } from "../src/generator/article";
-import { generatedArticleSchema, markdownArticleSchema } from "../src/generator/schema";
-import { topic, validArticle, validMarkdown, validMarkdownArticle } from "./fixtures";
+import { buildEditorialBrief, selectCategory } from "../src/generator/brief";
+import { compressTopic } from "../src/generator/material";
+import { generatedArticleSchema, markdownArticleSchema, sectionBodySchema } from "../src/generator/schema";
+import {
+  topic,
+  validArticle,
+  validLead,
+  validMarkdown,
+  validMarkdownArticle,
+  validSectionBodies,
+} from "./fixtures";
+
+function mockSectionedRun(options?: {
+  failLeadOnce?: boolean;
+  failSectionOnce?: boolean;
+  title?: string;
+}) {
+  const title = options?.title ?? "Quiet regional rail planning through a measured editorial lens today";
+  let leadCalls = 0;
+  let sectionCalls = 0;
+  const sectionQueue = [...validSectionBodies];
+  return vi.fn(async (_model: string, request: { messages: Array<{ role: string; content: string }> }) => {
+    const system = request.messages[0]?.content ?? "";
+    if (system.includes("write only the article lead") || system.includes("corrected lead only")) {
+      leadCalls += 1;
+      if (options?.failLeadOnce && leadCalls === 1) {
+        return { response: "not a lead", usage: { prompt_tokens: 10, completion_tokens: 5 } };
+      }
+      return { response: validLead, usage: { prompt_tokens: 40, completion_tokens: 60 } };
+    }
+    if (system.includes("quiet editorial titles") || system.includes("Repair this title")) {
+      return { response: title, usage: { prompt_tokens: 20, completion_tokens: 30 } };
+    }
+    // Section body or section repair
+    sectionCalls += 1;
+    if (options?.failSectionOnce && sectionCalls === 1) {
+      return { response: "too short", usage: { prompt_tokens: 15, completion_tokens: 8 } };
+    }
+    const body = sectionQueue.shift() ?? validSectionBodies[0]!;
+    return { response: body, usage: { prompt_tokens: 80, completion_tokens: 200 } };
+  });
+}
 
 describe("Markdown article generation", () => {
   it("validates a fixed final article", () => {
@@ -23,66 +66,65 @@ describe("Markdown article generation", () => {
     expect(result.bodyMarkdown).not.toContain("Invented");
   });
 
-  it("assembles metadata in code without JSON mode and records measured usage", async () => {
-    const run = vi.fn().mockResolvedValue({
-      response: validMarkdown,
-      usage: { prompt_tokens: 500, completion_tokens: 1200 },
-    });
+  it("generates lead and sections separately, then assembles metadata in code", async () => {
+    const run = mockSectionedRun();
     const result = await generateArticle({ run }, "model", topic, validArticle.id, validArticle.generatedAt);
-    expect(result.article).toEqual(completeArticle(validMarkdownArticle, topic, validArticle.id, validArticle.generatedAt));
-    expect(result.article.article.title).toBe(buildEditorialTitle(topic.title));
+    expect(result.article.article.lead).toBe(validLead);
     expect(result.article.article.hashtags).toEqual(buildHashtags(topic));
     expect(result.article.article.sources).toEqual([{ title: topic.title, url: topic.url }]);
-    expect(result.metrics).toMatchObject({
-      inputTokens: 500,
-      outputTokens: 1200,
-      source: "measured",
-      llmAttempts: 1,
-      regenerationCount: 0,
+    expect(extractHeadingsFrom(result.article.article.bodyMarkdown).filter((heading) => heading !== "Sources:")).toHaveLength(4);
+    expect(result.metrics.llmAttempts).toBeGreaterThanOrEqual(6); // lead + 4 sections + title
+    expect(result.metrics.regenerationCount).toBe(0);
+    expect(run.mock.calls[0]?.[1]).toMatchObject({
+      max_tokens: DEFAULT_LEAD_MAX_TOKENS,
+      temperature: DEFAULT_TEMPERATURE,
     });
-    expect(run.mock.calls[0]?.[1]).toMatchObject({ max_tokens: DEFAULT_MAX_TOKENS, temperature: 0.1 });
+    expect(run.mock.calls.some((call) => (call[1] as { max_tokens?: number })?.max_tokens === DEFAULT_SECTION_MAX_TOKENS)).toBe(true);
     expect(run.mock.calls[0]?.[1]).not.toHaveProperty("response_format");
   });
 
-  it("repairs structural errors without resending source material", async () => {
+  it("repairs a failed lead without resending unrelated section material", async () => {
     const numberedTopic = { ...topic, description: "Tickets cost ¥5,800 and each session lasts 90 minutes." };
-    const run = vi.fn()
-      .mockResolvedValueOnce({ response: "not an article" })
-      .mockResolvedValueOnce({ response: validMarkdown });
+    const run = mockSectionedRun({ failLeadOnce: true });
     const result = await generateArticle({ run }, "model", numberedTopic, validArticle.id, validArticle.generatedAt);
     expect(result.metrics.regenerationCount).toBe(1);
-    expect(run).toHaveBeenCalledTimes(2);
-    const retryOptions = run.mock.calls[1]?.[1] as { messages: Array<{ content: string }> };
-    const repair = JSON.parse(retryOptions.messages[1]?.content ?? "{}");
-    expect(repair.invalidMarkdown).toBe("not an article");
-    expect(repair.requirements.bodyMarkdown).toContain("950-1100 words");
-    expect(repair.allowed.urls).toEqual([topic.url]);
+    const repair = JSON.parse((run.mock.calls[1]?.[1] as { messages: Array<{ content: string }> }).messages[1]?.content ?? "{}");
+    expect(repair.invalidLead).toBe("not a lead");
+    expect(repair.requirements).toContain("Bottom line:");
     expect(repair.allowed.importantNumbers).toEqual(expect.arrayContaining(["¥5,800", "90 minutes"]));
     expect(repair).not.toHaveProperty("compressedMaterial");
-    expect(retryOptions.messages[1]?.content).not.toContain(numberedTopic.description);
-    expect(result.metrics.source).toBe("estimated");
   });
 
-  it("uses compressed material to recompose content repairs", async () => {
-    const invalid = `${validMarkdownArticle.lead}\n\n## Short\n\nToo short`;
-    const run = vi.fn()
-      .mockResolvedValueOnce({ response: invalid })
-      .mockResolvedValueOnce({ response: validMarkdown });
-    await generateArticle({ run }, "model", topic, validArticle.id, validArticle.generatedAt);
-    const retryOptions = run.mock.calls[1]?.[1] as { messages: Array<{ content: string }> };
-    const repair = JSON.parse(retryOptions.messages[1]?.content ?? "{}");
-    expect(repair.compressedMaterial.summary).toBe(topic.description);
-    expect(repair).not.toHaveProperty("invalidMarkdown");
+  it("repairs a failed section with only that section's allowed facts", async () => {
+    const run = mockSectionedRun({ failSectionOnce: true });
+    const result = await generateArticle({ run }, "model", topic, validArticle.id, validArticle.generatedAt);
+    expect(result.metrics.regenerationCount).toBe(1);
+    const repairCall = run.mock.calls.find((call) =>
+      String((call[1] as { messages: Array<{ content: string }> }).messages[0]?.content ?? "").includes("corrected Markdown paragraphs"),
+    );
+    const repair = JSON.parse((repairCall?.[1] as { messages: Array<{ content: string }> }).messages[1]?.content ?? "{}");
+    expect(repair.invalidSection).toBe("too short");
+    expect(repair.instruction).toContain("habit");
   });
 
   it("normalizes harmless Markdown decoration around the required lead prefix", async () => {
-    const run = vi.fn().mockResolvedValue({ response: validMarkdown.replace("Bottom line:", "**Bottom line:**") });
+    const bodies = [...validSectionBodies];
+    let index = 0;
+    const run = vi.fn(async (_model: string, request: { messages: Array<{ content: string }> }) => {
+      const system = request.messages[0]?.content ?? "";
+      if (system.includes("article lead") || system.includes("corrected lead")) {
+        return { response: validLead.replace("Bottom line:", "**Bottom line:**") };
+      }
+      if (system.includes("editorial titles")) {
+        return { response: "Quiet regional rail planning through a measured editorial lens today" };
+      }
+      return { response: bodies[index++] ?? bodies[0]! };
+    });
     const result = await generateArticle({ run }, "model", topic, validArticle.id, validArticle.generatedAt);
     expect(result.article.article.lead.startsWith("Bottom line:")).toBe(true);
-    expect(result.metrics.llmAttempts).toBe(1);
   });
 
-  it("stops after two regeneration attempts", async () => {
+  it("stops after two regeneration attempts on a permanently invalid lead", async () => {
     const run = vi.fn().mockResolvedValue({ response: "not an article" });
     await expect(generateArticle({ run }, "model", topic, validArticle.id, validArticle.generatedAt))
       .rejects.toThrow("after 3 attempts");
@@ -112,4 +154,38 @@ describe("Markdown article generation", () => {
     const invalid = { ...validArticle, article: { ...validArticle.article, bodyMarkdown: "Too short" } };
     expect(generatedArticleSchema.safeParse(invalid).success).toBe(false);
   });
+
+  it("partitions facts across sections without reuse and selects fixed headings", () => {
+    const rich = {
+      ...topic,
+      title: "Regional commuting update for weekday rail riders",
+      description: [
+        "First fact about the weekday pass launch.",
+        "Second fact covers regional coverage rules.",
+        "Third fact mentions desk purchase options.",
+        "Fourth fact notes weekend blackout dates.",
+        "Fifth fact adds luggage guidance for riders.",
+        "Sixth fact records customer support hours.",
+      ].join(" "),
+    };
+    const brief = buildEditorialBrief(compressTopic(rich).material, rich, validArticle.generatedAt);
+    expect(selectCategory(rich)).toBe("04 EVERYDAY JAPAN");
+    expect(brief.headings).toHaveLength(4);
+    expect(brief.headings.every((heading) => heading.split(/\s+/u).length >= 3 && heading.split(/\s+/u).length <= 8)).toBe(true);
+    const allFacts = brief.sections.flatMap((section) => section.facts);
+    expect(new Set(allFacts).size).toBe(allFacts.length);
+    expect(assembleBodyMarkdown(brief.headings, validSectionBodies)).toContain("## ");
+    expect(sectionBodySchema.safeParse(validSectionBodies[0]!).success).toBe(true);
+  });
+
+  it("still accepts the assembled fixture Markdown", () => {
+    expect(markdownArticleSchema.parse(validMarkdownArticle)).toEqual(validMarkdownArticle);
+    expect(validMarkdown.startsWith("Bottom line:")).toBe(true);
+    expect(completeArticle(validMarkdownArticle, topic, validArticle.id, validArticle.generatedAt).imagePrompt)
+      .toBe(validArticle.imagePrompt);
+  });
 });
+
+function extractHeadingsFrom(value: string): string[] {
+  return [...value.matchAll(/^##(?!#)\s+(.+)$/gmu)].map((match) => match[1]?.trim() ?? "");
+}

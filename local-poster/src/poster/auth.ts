@@ -90,16 +90,22 @@ export async function reauthenticateWithCredentials(
   try {
     const page = await context.newPage();
     await page.goto("https://note.com/login", { waitUntil: "domcontentloaded" });
+    await page.locator(SELECTORS.loginEmailInput).first().waitFor({ state: "visible", timeout: 15_000 });
     await page.locator(SELECTORS.loginEmailInput).first().fill(config.noteEmail);
     await page.locator(SELECTORS.loginPasswordInput).first().fill(config.notePassword);
     await page.locator(SELECTORS.loginSubmitButton).first().click();
-    const authenticated = page.waitForURL(SELECTORS.authenticatedUrlPattern, { timeout: 30_000 })
+    const authenticated = page.waitForURL(SELECTORS.authenticatedUrlPattern, { timeout: 45_000 })
       .then(() => "authenticated" as const);
     const rejected = page.locator(SELECTORS.loginError).first()
-      .waitFor({ state: "visible", timeout: 30_000 })
+      .waitFor({ state: "visible", timeout: 45_000 })
       .then(() => "rejected" as const);
     const outcome = await Promise.race([authenticated, rejected]);
     if (outcome === "rejected") throw new Error("Stored credentials were rejected");
+    // Confirm the session can open the editor; note.com can briefly leave /login before bouncing back.
+    await page.goto("https://editor.note.com/new", { waitUntil: "domcontentloaded" });
+    if (/\/login(?:[/?#]|$)/u.test(page.url())) {
+      throw new Error("Login appeared to succeed but the editor still redirects to login");
+    }
     await saveAuthState(context, config.dataDir);
     await clearReauthFailure(config.dataDir);
     return context;

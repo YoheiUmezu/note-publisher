@@ -2,7 +2,7 @@
 
 日本の一次情報から英語記事とアイキャッチ画像を生成し、note.com に**下書きだけ**を保存するモノレポです。公開操作は実装していません。
 
-記事は独立系エディトリアルメディア **JAPAN, THROUGH HER**（Japan, seen through a woman's eyes）の編集方針で生成します。日本在住の女性編集者の視点から、美容・美意識・文化・伝統・日常を、静かな英語で海外女性読者へ伝えます。記事プロンプトと全記事共通のアイキャッチ用 `EYECATCH_IMAGE_PROMPT` の単一情報源は `worker/src/generator/prompt.ts` です。画像は日本の朝のスキンケアを題材にした固定の quiet editorial photograph で、記事 LLM には画像プロンプトを生成させません。
+記事は独立系エディトリアルメディア **JAPAN, THROUGH HER** の編集方針で生成します。日本在住の編集者の視点から、美容・美意識・文化・伝統・日常を、静かな英語で海外女性読者へ伝えます。Workers AI は全文一括ではなく、リードと 4 セクションを分割生成し、見出しはカテゴリー別テンプレートからコードが固定します。記事プロンプトと全記事共通のアイキャッチ用 `EYECATCH_IMAGE_PROMPT` の単一情報源は `worker/src/generator/prompt.ts` です。画像は日本の朝のスキンケアを題材にした固定の quiet editorial photograph で、記事 LLM には画像プロンプトを生成させません。
 
 ## 構成
 
@@ -102,7 +102,7 @@ Cron は `0 0 * * *`（UTC、毎日 09:00 JST）です。Phase 3 のローカル
 
 ## トークン最小化・検証モード
 
-日常運用は Cloudflare Cron とローカルプロセスだけで動き、Kimi Code・Kimi API は呼び出しません。Workers AI の素材はコードで圧縮し、ID・meta・Sources・imagePrompt をコードで付与します。`LLM_MAX_TOKENS` はデフォルト 3200（設定可能範囲 2400〜4000）で、1400語までの生出力と JSON オーバーヘッドを想定しています。出典は別途コードで付くため、この上限内で本文が切れにくい設定です。
+日常運用は Cloudflare Cron とローカルプロセスだけで動き、Kimi Code・Kimi API は呼び出しません。Workers AI の素材はコードで圧縮し、見出し・ID・meta・Sources・imagePrompt をコードで付与します。既定は `LLM_TEMPERATURE=0.35`、リード `LLM_LEAD_MAX_TOKENS=150`、セクション `LLM_SECTION_MAX_TOKENS=450`、タイトル `LLM_TITLE_MAX_TOKENS=80` です。モデルは `LLM_MODEL` で切り替えます。出典は別途コードで付きます。
 
 各実行のトークン実測値（Workers AI が返す場合）または推定値、再生成回数・理由、FLUX 呼出回数、素材圧縮率は `run:metrics:<runId>` に保存します。本文・秘密情報・署名付き URL はメトリクスへ保存しません。
 
@@ -122,13 +122,13 @@ npm run recover --workspace local-poster -- <article-ulid>
 
 ## Workers AI の互換性
 
-- 記事モデルは `@cf/meta/llama-3.3-70b-instruct-fp8-fast` を使用
+- 記事モデルは `@cf/meta/llama-3.3-70b-instruct-fp8-fast` を使用（`LLM_MODEL` で変更可）
 - FLUX Schnell へは `prompt` と `steps` だけを渡し、サイズは生成後の中央 crop とリサイズで調整
-- 記事 LLM には JSON mode を使わず、リードと Markdown 本文だけを生成させる
-- タイトル・ハッシュタグ・読了時間・Sources・最終 JSON はコードで組み立てる
-- 本文は見出し数・段落数・語数・繰り返しを検証し、語数を満たすだけのキーワード繰り返し記事は送信しない
+- 記事 LLM には JSON mode を使わず、リード・各セクション段落・短いタイトルだけを生成させる
+- 見出し・ハッシュタグ・読了時間・Sources・最終 JSON はコードで組み立てる
+- 本文は 4 つの固定役割セクション、段落数・語数・用語集形式・繰り返しを検証し、不正な記事は送信しない
 
-実API検証では FLUX の1回生成と JPEG 変換を確認済みです。一方、Llama の長文生成は JSON mode を使わない Markdown 方式でも最大2回修復後に編集構成を安定して満たせず、失敗時は通知して停止します。不正な記事を下書きへ送信しないことを優先します。
+実API検証では FLUX の1回生成と JPEG 変換を確認済みです。セクション分割生成により長文一括より構成を安定させ、ピース単位で最大2回修復します。それでも失敗時は通知して停止し、不正な記事を下書きへ送信しないことを優先します。
 
 ## 運用上の注意
 

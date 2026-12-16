@@ -1,45 +1,61 @@
 import { describe, expect, it } from "vitest";
-import { estimateTokens } from "../src/generator/material";
-import { buildUserPrompt, EYECATCH_IMAGE_PROMPT, OUTPUT_REQUIREMENTS, REPAIR_SYSTEM_PROMPT, SYSTEM_PROMPT } from "../src/generator/prompt";
-import { topic, validArticle, validMarkdownArticle } from "./fixtures";
 import { completeArticle } from "../src/generator/article";
+import { estimateTokens } from "../src/generator/material";
 import { compressTopic } from "../src/generator/material";
+import {
+  buildUserPrompt,
+  EYECATCH_IMAGE_PROMPT,
+  HEADING_TEMPLATES,
+  LEAD_SYSTEM_PROMPT,
+  OUTPUT_REQUIREMENTS,
+  SECTION_REPAIR_SYSTEM_PROMPT,
+  SYSTEM_PROMPT,
+  TITLE_SYSTEM_PROMPT,
+} from "../src/generator/prompt";
+import { topic, validArticle, validMarkdownArticle } from "./fixtures";
 
 describe("JAPAN, THROUGH HER editorial prompt", () => {
-  it("contains the brand, audience, categories, and editorial safeguards", () => {
+  it("contains the brand, audience, and editorial safeguards in the distilled system prompt", () => {
     expect(SYSTEM_PROMPT).toContain("JAPAN, THROUGH HER");
-    expect(SYSTEM_PROMPT).toContain("Japan, seen through a woman's eyes");
     expect(SYSTEM_PROMPT).toContain("slow beauty");
-    expect(SYSTEM_PROMPT).toContain("English-speaking Southeast Asia");
+    expect(SYSTEM_PROMPT).toContain("Southeast Asia");
+    expect(SYSTEM_PROMPT).toContain("Never treat Japan as a tourist destination");
+    expect(SYSTEM_PROMPT).toContain("Never generalise about all Japanese women");
+    expect(SYSTEM_PROMPT).toContain("Keep facts and observation separate");
+    expect(SYSTEM_PROMPT).toContain("Do not invent a persona");
+    expect(SYSTEM_PROMPT).toContain("Mount Fuji, cherry blossoms or torii gates");
+    expect(SYSTEM_PROMPT).toContain("ONE section at a time");
+    expect(SYSTEM_PROMPT).toContain("Return Markdown paragraphs only");
+    expect(LEAD_SYSTEM_PROMPT).toContain("Bottom line:");
+    expect(TITLE_SYSTEM_PROMPT).toContain("60-100 characters");
+  });
+
+  it("keeps category headings in code templates rather than free model invention", () => {
     for (const category of [
       "01 BEAUTY & THE JAPANESE WAY",
       "02 STYLE & AESTHETICS",
       "03 CULTURE & TRADITIONS",
       "04 EVERYDAY JAPAN",
-    ]) expect(SYSTEM_PROMPT).toContain(category);
-    expect(SYSTEM_PROMPT).toContain("Never generalize about all Japanese women");
-    expect(SYSTEM_PROMPT).toContain("Separate sourced facts from interpretation");
-    expect(SYSTEM_PROMPT).toContain("romanization (漢字)");
-    expect(SYSTEM_PROMPT).toContain("requires verification");
-    expect(SYSTEM_PROMPT).toContain("Mount Fuji, cherry blossoms, and torii");
-    expect(SYSTEM_PROMPT).toContain("No real-name persona");
-    expect(SYSTEM_PROMPT).toContain("Do not add a category field");
+    ] as const) {
+      expect(HEADING_TEMPLATES[category].habit.length).toBeGreaterThan(0);
+      expect(HEADING_TEMPLATES[category].living.length).toBeGreaterThan(0);
+    }
+    expect(SYSTEM_PROMPT).not.toContain("01 BEAUTY & THE JAPANESE WAY");
   });
 
-  it("keeps repair output within the same editorial and factual constraints", () => {
-    expect(REPAIR_SYSTEM_PROMPT).toContain("JAPAN, THROUGH HER");
-    expect(REPAIR_SYSTEM_PROMPT).toContain("four-section, two-paragraph-per-section");
-    expect(OUTPUT_REQUIREMENTS.bodyMarkdown).toContain("exactly 4 refined H2 headings");
-    expect(REPAIR_SYSTEM_PROMPT).toContain("prohibition on generalization");
-    expect(REPAIR_SYSTEM_PROMPT).toContain("Do not add facts, URLs, titles, dates, prices, or numbers");
+  it("keeps repair output within factual constraints", () => {
+    expect(SECTION_REPAIR_SYSTEM_PROMPT).toContain("JAPAN, THROUGH HER");
+    expect(SECTION_REPAIR_SYSTEM_PROMPT).toContain("Do not generalise");
+    expect(OUTPUT_REQUIREMENTS.section).toContain("Exactly 2 paragraphs");
+    expect(OUTPUT_REQUIREMENTS.bodyMarkdown).toContain("800-1100 words");
+    expect(OUTPUT_REQUIREMENTS.glossary).toContain("romaji (漢字)");
   });
 
-  it("keeps a bounded fixed prompt and requires Markdown instead of JSON mode", () => {
+  it("keeps a bounded fixed prompt and requires paragraphs instead of JSON mode", () => {
     expect(estimateTokens(SYSTEM_PROMPT)).toBeLessThan(700);
-    expect(SYSTEM_PROMPT).toContain("Return only the Markdown article body");
-    expect(SYSTEM_PROMPT).toContain("No JSON, code fences, H1 title, hashtags, or Sources section");
-    expect(SYSTEM_PROMPT).toContain("Do not add a category field");
-    expect(OUTPUT_REQUIREMENTS.markdown).toContain("No JSON");
+    expect(SYSTEM_PROMPT).toContain("no code fence");
+    expect(SYSTEM_PROMPT).toContain("no preamble");
+    expect(OUTPUT_REQUIREMENTS.section).toContain("No heading");
   });
 
   it("uses the fixed eyecatch prompt without asking the article LLM to invent one", () => {
@@ -54,7 +70,7 @@ describe("JAPAN, THROUGH HER editorial prompt", () => {
     expect(completed.imagePrompt).toBe(EYECATCH_IMAGE_PROMPT);
   });
 
-  it("passes only compressed source material in the user prompt", () => {
+  it("passes only compressed source material in the legacy user prompt helper", () => {
     const compressed = compressTopic(topic);
     const prompt = JSON.parse(buildUserPrompt(compressed.material, "2026-12-15T00:00:00.000Z"));
     expect(prompt.source).toEqual(compressed.material);
