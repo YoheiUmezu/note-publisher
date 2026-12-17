@@ -199,6 +199,8 @@ NEWS_SOURCES_JSON = '[{"name":"prtimes","url":"https://prtimes.jp/index.rdf"},{"
 | `NEWS_SOURCES_JSON` | var | 収集ソース配列（上記雛形参照） |
 | `LOCAL_WEBHOOK_URL` | var | Tunnel 公開 URL |
 | `LOCAL_WEBHOOK_SECRET` | **secret** | `X-Webhook-Secret` ヘッダ値。32 バイト以上ランダム（`openssl rand -hex 32`） |
+| `REDELIVERY_SECRET` | **secret** | `POST /admin/redeliver` の `X-Redeliver-Secret` 照合用 |
+| `MANUAL_RUN_SECRET` | **secret** | `POST /admin/run` の `X-Run-Secret` 照合用。Cron を使わない手動起動用 |
 | `NOTIFY_WEBHOOK_URL` | var（URL なので secret 扱いでも可） | 失敗通知先 |
 
 ### 3.3 KV キー設計

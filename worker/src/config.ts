@@ -18,6 +18,7 @@ export interface Env {
   LLM_TITLE_MAX_TOKENS?: string;
   DRY_RUN?: string;
   REDELIVERY_SECRET?: string;
+  MANUAL_RUN_SECRET?: string;
   NEWS_SOURCES_JSON: string;
   LOCAL_WEBHOOK_URL: string;
   LOCAL_WEBHOOK_SECRET: string;

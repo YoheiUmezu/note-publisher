@@ -120,6 +120,12 @@ npm run recover --workspace local-poster -- <article-ulid>
 
 署名付き URL が期限切れになったデッドレターは、`REDELIVERY_SECRET` を設定した Worker の `POST /admin/redeliver` で人手再送します。本文 JSON は `{"id":"<article-ulid>"}`、認証ヘッダは `X-Redeliver-Secret` です。既存 R2 オブジェクトの再署名と同じ `X-Article-Id` での再送だけを行い、記事・画像は再生成しません。
 
+Cron を使わずに同じパイプラインを起動したい場合は、`MANUAL_RUN_SECRET` を設定した Worker の `POST /admin/run` を `X-Run-Secret` 付きで呼びます。認証成功時に 202 を返し、パイプラインはバックグラウンドで実行されます。
+
+```bash
+curl -X POST "https://<worker>/admin/run" -H "X-Run-Secret: <secret>"
+```
+
 ## Workers AI の互換性
 
 - 記事モデルは `@cf/meta/llama-3.3-70b-instruct-fp8-fast` を使用（`LLM_MODEL` で変更可）

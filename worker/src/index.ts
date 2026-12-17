@@ -19,10 +19,16 @@ async function secretsEqual(provided: string, expected: string): Promise<boolean
 }
 
 export default {
-  async fetch(request: Request, env: Env): Promise<Response> {
+  async fetch(request: Request, env: Env, context: ExecutionContext): Promise<Response> {
     const url = new URL(request.url);
     if (request.method === "GET" && url.pathname === "/health") {
       return Response.json({ ok: true, service: "note-auto-publisher" });
+    }
+    if (request.method === "POST" && url.pathname === "/admin/run") {
+      const authorized = await secretsEqual(request.headers.get("X-Run-Secret") ?? "", env.MANUAL_RUN_SECRET ?? "");
+      if (!authorized) return Response.json({ ok: false, error: "UNAUTHORIZED" }, { status: 401 });
+      context.waitUntil(runPipeline(env));
+      return Response.json({ ok: true, accepted: true }, { status: 202 });
     }
     if (request.method === "POST" && url.pathname === "/admin/redeliver") {
       const authorized = await secretsEqual(request.headers.get("X-Redeliver-Secret") ?? "", env.REDELIVERY_SECRET ?? "");
