@@ -51,7 +51,7 @@ describe("JAPAN, THROUGH HER editorial prompt", () => {
     expect(SECTION_REPAIR_SYSTEM_PROMPT).toContain("JAPAN, THROUGH HER");
     expect(SECTION_REPAIR_SYSTEM_PROMPT).toContain("Do not generalise");
     expect(OUTPUT_REQUIREMENTS.section).toContain("Exactly 2 paragraphs");
-    expect(OUTPUT_REQUIREMENTS.bodyMarkdown).toContain("500-900 words");
+    expect(OUTPUT_REQUIREMENTS.bodyMarkdown).toContain("350-900 words");
     expect(OUTPUT_REQUIREMENTS.glossary).toContain("romaji (漢字)");
   });
 

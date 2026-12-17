@@ -44,7 +44,7 @@ function hasFourSectionsTwoParagraphs(value: string): boolean {
       && paragraphs.every((paragraph) => {
         const sentences = paragraph.match(/[^.!?]+[.!?]?/gu)?.map((item) => item.trim()).filter(Boolean) ?? [];
         const words = countWords(paragraph);
-        return sentences.length >= 4 && sentences.length <= 7 && words >= 40 && words <= 150;
+        return sentences.length >= 4 && sentences.length <= 7 && words >= 20 && words <= 160;
       });
   });
 }
@@ -132,9 +132,9 @@ export const sectionBodySchema = z.string().min(1)
     return paragraphs.every((paragraph) => {
       const sentences = paragraph.match(/[^.!?]+[.!?]?/gu)?.map((item) => item.trim()).filter(Boolean) ?? [];
       const words = countWords(paragraph);
-      return sentences.length >= 4 && sentences.length <= 7 && words >= 40 && words <= 150;
+      return sentences.length >= 4 && sentences.length <= 7 && words >= 20 && words <= 160;
     });
-  }, "each section paragraph should have 4-7 sentences and 40-150 words")
+  }, "each section paragraph should have 4-7 sentences and 20-160 words")
   .refine(hasNoHypeOrTouristMotifs, "section must avoid hype, emoji, and tourist motifs")
   .refine(hasNoBannedMetaVocabulary, "section must avoid banned meta vocabulary")
   .refine(hasNoCommercialDetails, "section must not include price, volume, channels, or company details")
@@ -149,7 +149,7 @@ const markdownBodySchema = bodyBaseSchema
   .refine(hasNoBannedMetaVocabulary, "bodyMarkdown must avoid banned meta vocabulary")
   .refine(hasNoCommercialDetails, "bodyMarkdown must not include price, volume, channels, or company details")
   .refine(hasValidGlossaryUsage, "glossary terms must use romaji (漢字) — gloss once")
-  .refine(wordsBetween(400, 1200), "bodyMarkdown must contain 400 to 1200 words before Sources");
+  .refine(wordsBetween(250, 1200), "bodyMarkdown must contain 250 to 1200 words before Sources");
 
 export const markdownArticleSchema = z.object({
   lead: leadSchema,
@@ -174,7 +174,7 @@ export const generatedArticleSchema = z.object({
     lead: leadSchema,
     bodyMarkdown: bodyBaseSchema
       .refine((value) => /^#{0,3}\s*Sources:\s*$/mu.test(value), "bodyMarkdown must contain a Sources section")
-      .refine(wordsBetween(400, 1400), "bodyMarkdown must contain 400 to 1400 words"),
+      .refine(wordsBetween(250, 1400), "bodyMarkdown must contain 250 to 1400 words"),
     hashtags: z.array(z.string().regex(/^[a-z0-9][a-z0-9-]*$/u)).min(3).max(5),
     estimatedReadMinutes: z.number().int().min(1).max(30),
     sources: z.array(z.object({

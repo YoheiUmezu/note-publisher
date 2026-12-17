@@ -30,8 +30,8 @@ export const LEAD_REPAIR_SYSTEM_PROMPT = `Return a corrected lead only. Plain te
 
 export const OUTPUT_REQUIREMENTS = {
   lead: "Plain text, 2-3 short sentences opening from a habit or scene. No Bottom line / TL;DR. No Markdown decoration. No meta vocabulary. No price, volume, channels, or company details.",
-  section: "Exactly 2 paragraphs. Each paragraph has 5-6 sentences of roughly 10-16 words (about 55-95 words per paragraph). No heading, list, URL, emoji, or exclamation mark. No meta vocabulary. No commercial price/channel/company details.",
-  bodyMarkdown: "Code assembles exactly 4 fixed H2 headings with 2 paragraphs each. Target 500-900 words before Sources. Product memo and Editorial memo are attached by code.",
+  section: "Exactly 2 paragraphs. Each paragraph has 4-7 sentences of roughly 8-16 words. No heading, list, URL, emoji, or exclamation mark. No meta vocabulary. No commercial price/channel/company details. Only use romaji (kanji) glossary pairs listed in introduceGlossaryTerms; never invent new kanji terms.",
+  bodyMarkdown: "Code assembles exactly 4 fixed H2 headings with 2 paragraphs each. Target 350-900 words before Sources. Product memo and Editorial memo are attached by code.",
   glossary: "First mention of a Japanese concept uses romaji (漢字) — gloss once; later mentions use romaji only.",
   facts: "Use only supplied facts and allowed values. At most one soft hedge in the whole article; unknowns belong in Editorial memo.",
   hedges: "At most one soft hedge across lead and all sections.",
