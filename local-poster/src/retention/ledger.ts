@@ -22,9 +22,10 @@ export function hashTopicUrl(url: string): string {
 }
 
 /** Dedup key for an editorial brief. Stores no theme, claim, or observation text. */
-export function hashBriefIdentity(sourceUrls: readonly string[]): string {
+export function hashBriefIdentity(sourceUrls: readonly string[], salt = ""): string {
   const canonical = [...new Set(sourceUrls)].sort().join("\n");
-  return createHash("sha256").update(canonical).digest("hex");
+  const material = salt ? `${canonical}\n${salt}` : canonical;
+  return createHash("sha256").update(material).digest("hex");
 }
 
 export function publicErrorText(error: unknown): string {

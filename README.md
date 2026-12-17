@@ -74,6 +74,12 @@ launchctl kickstart gui/$(id -u)/com.note-auto-publisher.post
 
 毎時 0 分に `npm run post` が実行されます。
 
+### 毎朝の下書き
+
+`npm run draft:daily` は、日本時間の日付でカテゴリ 01〜04 を一日ずつ回し、記事と FLUX のアイキャッチを作ってから note の下書きを保存します。公開はしません。同じ日の再実行は、保存済みなら新しい下書きを作りません。
+
+この作業環境の cron は時刻を UTC で読むため、`0 0 * * *`（UTC 0:00、日本時間 9:00）で `scripts/note-daily.sh` を起動します。Cloudflare の認証情報はリポジトリの外（`~/.note-daily.env`）に置き、エディタは仮想ディスプレイ上で `HEADLESS=false` にします。ヘッドレスだと note の編集画面が描画されず、アイキャッチを付けられません。
+
 ## Workers 設定
 
 `worker/wrangler.toml` の KV ID を実際の値へ置き換えます。R2 バケットは非公開のままにします。

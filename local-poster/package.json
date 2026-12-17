@@ -8,6 +8,7 @@
     "build": "tsc --noEmit",
     "dev": "tsx watch src/server.ts",
     "draft": "tsx src/draft/run.ts",
+    "draft:daily": "tsx src/draft/daily.ts",
     "lint": "eslint src test",
     "post": "tsx src/poster/post.ts",
     "recover": "tsx src/queue/recover.ts",

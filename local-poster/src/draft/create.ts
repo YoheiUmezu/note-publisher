@@ -55,10 +55,11 @@ export async function createDraft(
   ai: AiRunner,
   now = () => new Date(),
   dependencies: DraftDependencies = defaultDependencies,
+  identitySalt = "",
 ): Promise<DraftResult> {
   const generatedAt = now().toISOString();
   const id = ulid();
-  const briefHash = hashBriefIdentity(brief.facts.map((fact) => fact.sourceUrl));
+  const briefHash = hashBriefIdentity(brief.facts.map((fact) => fact.sourceUrl), identitySalt);
   let imagePath: string | null = null;
   let imageAttempts = 0;
   let title = "";
