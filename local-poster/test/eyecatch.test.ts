@@ -34,4 +34,10 @@ describe("FLUX eyecatch", () => {
     expect(imageBytesFromAi({ image: jpeg.toString("base64") }).byteLength).toBeGreaterThan(0);
     expect(result.image.bytes[0]).toBe(0xff);
   });
+
+  it("does not call FLUX again after an image has been returned", async () => {
+    const run = vi.fn().mockResolvedValue({ image: Buffer.from("not-an-image").toString("base64") });
+    await expect(generateFluxEyecatch({ run }, "@cf/black-forest-labs/flux-1-schnell", "quiet still life")).rejects.toThrow();
+    expect(run).toHaveBeenCalledTimes(1);
+  });
 });

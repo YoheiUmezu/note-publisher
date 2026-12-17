@@ -112,9 +112,19 @@ Cron は `0 0 * * *`（UTC、毎日 09:00 JST）です。Phase 3 のローカル
 npm run validate
 ```
 
-手元で 1 本だけ作るときは、Worker Cron を待たず `npm run draft -- topic.json` を使います。本文はお風呂の検証下書きと同じセクション分割プロンプト（`generateArticle`、temperature 0.35、リード 150、セクション 450、タイトル 80）で Workers AI が書きます。アイキャッチは毎回 `@cf/black-forest-labs/flux-1-schnell` に固定の `EYECATCH_IMAGE_PROMPT` を渡して作り、1024×576 JPEG にしてから note の下書きへ載せます。プレス写真や、以前保存した JPEG は使いません。
+手元で 1 本だけ作るときは、`local-poster` で `npm run draft -- topic.json` を使います。本文はお風呂の検証下書きと同じセクション分割プロンプト（`generateArticle`、temperature 0.35、リード 150、セクション 450、タイトル 80）で Workers AI が書きます。アイキャッチは毎回 `@cf/black-forest-labs/flux-1-schnell` に固定の `EYECATCH_IMAGE_PROMPT` を渡して新規生成します。保存済みの JPEG やプレス写真は使いません。FLUX の API が失敗したときだけ 1 回再試行し、画像が返ったあとは再生成しません。Playwright がセッション切れで 1 回再試行するときも、同じ本文と画像を使います。
 
-`topic.json` は `title`、`url`、`source`、`publishedAt`、`description` を持つオブジェクトです。`CLOUDFLARE_ACCOUNT_ID` と `CLOUDFLARE_API_TOKEN` が必要です。下書き保存に成功すると、ローカルの本文 JSON と画像は削除され、`posted/` には id・下書き URL・時刻・topic URL だけの受領が残ります。失敗したキューは再投稿できるよう残します。`DRY_RUN=true` ではファイルを書きません。
+`topic.json` は `title`、`url`、`source`、`publishedAt`、`description` を持つオブジェクトです。コマンドは終了時にこのファイルを削除します。成功・失敗・dry-run のどれでも残しません。再利用する場合は実行前にコピーを別の場所へ置いてください。`CLOUDFLARE_ACCOUNT_ID` と `CLOUDFLARE_API_TOKEN` が必要です。
+
+本文と画像はメモリと OS の一時ディレクトリだけで扱い、終了時に削除します。`data/` に残るコンテンツは `auth.json` と `ledger.jsonl` です。台帳の各行は元 URL の sha256、`draftUrl`、日時、`status` だけで、30 日より古い行は自動で消します。同じ URL の下書き保存に成功した記録が台帳にあれば、本文と画像は再生成せずその `draftUrl` を返します。失敗ログとスクリーンショットは 7 日以内の最新 3 件までです。ログに本文、プロンプト全文、秘密情報は出しません。`DRY_RUN=true` でも生成 API は呼びますが、ファイルは残さず note にも保存しません。押すボタンは下書き保存だけです。
+
+`npm run draft` の開始時に、以前の `data/articles`（queue / posted / failed）、`data/images`、`data/manual` を削除します。posted や failed から台帳へ写すのは URL ハッシュ、draftUrl、日時、status だけです。自分で消す場合も `auth.json` と `.env` は残してください。
+
+```bash
+rm -rf local-poster/data/articles local-poster/data/images local-poster/data/manual
+```
+
+Webhook 受信と `npm run post` は、まだキュー上の本文 JSON と画像を使います。この経路を動かしたあとに本文を残したくないときは、上の削除を実行するか、次の `npm run draft` に掃除を任せてください。
 
 `failed/` の記事を人間が明示的に再キューする場合だけ、次を実行します。`posted/` の受領は再キューできません。
 

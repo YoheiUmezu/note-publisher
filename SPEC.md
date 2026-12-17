@@ -72,7 +72,7 @@
 
 > ※設計判断: Webhook 受信処理の中で Playwright を起動すると、Worker のフェッチタイムアウト（`fetch` に明示 timeout なしでも Tunnel 経由の長時間接続は不安定）とブラウザ障害が混ざるため、**受信と投稿は分離**する。ローカルは `launchd`（macOS）で毎時 0 分に `npm run post` を起動し、キューが空なら即終了（0 秒で return）する運用とする。
 >
-> Cron を使わず 1 本だけ作る場合は `npm run draft -- topic.json`。本文は Worker と同じ `generateArticle`（セクション分割、temperature 0.35、リード 150、セクション 450、タイトル 80）で、アイキャッチは毎回 Workers AI の FLUX Schnell と固定 `EYECATCH_IMAGE_PROMPT` で生成する。ローカルに保存済みの画像やプレス写真は使わない。
+> Cron を使わず 1 本だけ作る場合は `local-poster` で `npm run draft -- topic.json`。本文は Worker と同じ `generateArticle`（セクション分割、temperature 0.35、リード 150、セクション 450、タイトル 80）で、アイキャッチは毎回 Workers AI の FLUX Schnell と固定 `EYECATCH_IMAGE_PROMPT` で新規生成する。FLUX は画像バイトが返るまで最大 2 回（失敗時の再試行 1 回）で、成功後や Playwright の再試行では再生成しない。画像は OS の一時ディレクトリにだけ置き、成功・失敗のどちらでも終了時に削除する。`topic.json` もコマンド終了時に削除する。`data/` に残るのは `auth.json` と `ledger.jsonl`（元 URL の sha256、draftUrl、日時、status。30 日で削除）だけである。失敗ログとスクリーンショットは 7 日以内かつ最新 3 件まで。過去の `data/articles`、`data/images`、`data/manual` は draft 開始時に削除し、受領から台帳へ移せるのは URL ハッシュと draftUrl と日時と status だけである。公開操作は作らない。
 
 ---
 
