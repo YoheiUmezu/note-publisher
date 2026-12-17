@@ -6,9 +6,9 @@ import { ZodError } from "zod";
 import { createWorkersAi } from "../ai/workers-ai";
 import { loadConfig } from "../config";
 import { publicErrorText } from "../retention/ledger";
+import { parseContentBrief } from "./brief";
 import { createDraft } from "./create";
 import type { DraftResult } from "./create";
-import { parseTopic } from "./topic";
 
 interface DraftRunner {
   loadConfig: typeof loadConfig;
@@ -19,25 +19,25 @@ interface DraftRunner {
 const defaultRunner: DraftRunner = { loadConfig, createWorkersAi, createDraft };
 
 export async function runDraft(
-  topicPath = process.argv[2],
+  briefPath = process.argv[2],
   runner: DraftRunner = defaultRunner,
 ): Promise<number> {
   try {
-    if (!topicPath) {
-      console.error("Usage: npm run draft -- topic.json");
+    if (!briefPath) {
+      console.error("Usage: npm run draft -- brief.json");
       return 1;
     }
     const config = runner.loadConfig();
-    const topic = parseTopic(JSON.parse(await readFile(resolve(topicPath), "utf8")));
+    const brief = parseContentBrief(JSON.parse(await readFile(resolve(briefPath), "utf8")));
     const ai = runner.createWorkersAi(config.cloudflareAccountId, config.cloudflareApiToken);
-    const result: DraftResult = await runner.createDraft(config, topic, ai);
+    const result: DraftResult = await runner.createDraft(config, brief, ai);
     console.log(JSON.stringify(result));
     return result.exitCode;
   } catch (error) {
-    console.error(error instanceof ZodError ? "Invalid topic file" : publicErrorText(error));
+    console.error(error instanceof ZodError ? "Invalid brief file" : publicErrorText(error));
     return 1;
   } finally {
-    if (topicPath) await rm(resolve(topicPath), { force: true });
+    if (briefPath) await rm(resolve(briefPath), { force: true });
   }
 }
 

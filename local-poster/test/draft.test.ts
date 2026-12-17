@@ -2,15 +2,31 @@ import { randomUUID } from "node:crypto";
 import { access, mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import type { ContentBrief } from "../../worker/src/generator/content-brief";
+import { buildEyecatchPrompt } from "../../worker/src/generator/prompt";
 import type { AppConfig } from "../src/config";
+import { parseContentBrief } from "../src/draft/brief";
 import { createDraft } from "../src/draft/create";
 import { runDraft } from "../src/draft/run";
-import { parseTopic } from "../src/draft/topic";
-import { hashTopicUrl } from "../src/retention/ledger";
+import { hashBriefIdentity } from "../src/retention/ledger";
 import { jpegBytes, validPayload } from "./fixtures";
 
 const directories: string[] = [];
 const secretBody = "SECRET_ARTICLE_BODY_SHOULD_NOT_PERSIST";
+
+const brief: ContentBrief = {
+  category: "04",
+  theme: "Household bathing after work",
+  angle: "Shared heat as quiet recovery",
+  facts: [
+    { claim: "Households often bathe in the evening after work.", sourceUrl: "https://example.com/a" },
+    { claim: "The tub is reheated rather than emptied between baths.", sourceUrl: "https://example.com/b" },
+    { claim: "A soak of about ten minutes is a common survey description.", sourceUrl: "https://example.com/c" },
+  ],
+  observations: ["The heat that remains is a kind of courtesy."],
+  term: { romaji: "ofuro", kanji: "お風呂", gloss: "a deep household bath" },
+  sceneKey: "steam above a wooden tub at dusk",
+};
 
 function config(dataDir: string, dryRun = false): AppConfig {
   return {
@@ -51,8 +67,9 @@ afterEach(async () => {
 });
 
 describe("local draft", () => {
-  it("rejects a topic file without a description", () => {
-    expect(() => parseTopic({ title: "Ofuro", url: "https://example.com/ofuro" })).toThrow();
+  it("rejects a news topic and a brief with fewer than three sourced facts", () => {
+    expect(() => parseContentBrief({ title: "Ofuro", url: "https://example.com/ofuro" })).toThrow();
+    expect(() => parseContentBrief({ ...brief, facts: brief.facts.slice(0, 2) })).toThrow();
   });
 
   it("leaves no article body or image after a successful draft", async () => {
@@ -71,32 +88,28 @@ describe("local draft", () => {
     await writeFile(join(dataDir, "images", "old.jpg"), jpegBytes);
     await mkdir(tempDir, { recursive: true });
     const calls = { article: 0, image: 0, post: 0 };
-    const topic = {
-      title: validPayload.meta.topicTitle,
-      url: validPayload.meta.topicUrl,
-      source: validPayload.meta.source,
-      publishedAt: "2026-12-16T05:00:00.000Z",
-      description: secretBody,
-    };
-    const result = await createDraft(config(dataDir), topic, { run: async () => ({}) }, () => new Date("2026-12-17T00:00:00.000Z"), {
+    const imagePrompt = buildEyecatchPrompt(brief.sceneKey);
+    const result = await createDraft(config(dataDir), brief, { run: async () => ({}) }, () => new Date("2026-12-17T00:00:00.000Z"), {
       tempDir,
-      generateArticle: async (_ai, model, _topic, articleId) => {
+      generateFromBrief: async (_ai, model, input, articleId) => {
         calls.article += 1;
         expect(model).toBe("@cf/meta/llama-3.3-70b-instruct-fp8-fast");
+        expect(input).toEqual(brief);
         return {
           article: {
             version: "1",
             id: articleId,
             generatedAt: "2026-12-17T00:00:00.000Z",
             article: { ...validPayload.article, bodyMarkdown: secretBody, lead: secretBody },
-            imagePrompt: "fixed editorial still life",
+            imagePrompt,
             meta: validPayload.meta,
           },
+          noteBodyMarkdown: secretBody,
           metrics: {
             inputTokens: 1,
             outputTokens: 1,
             source: "measured",
-            llmAttempts: 6,
+            llmAttempts: 11,
             regenerationCount: 0,
             regenerationReasons: [],
             compression: { beforeChars: 1, afterChars: 1, beforeTokensEstimated: 1, afterTokensEstimated: 1 },
@@ -106,11 +119,14 @@ describe("local draft", () => {
       generateEyecatch: async (_ai, model, prompt) => {
         calls.image += 1;
         expect(model).toBe("@cf/black-forest-labs/flux-1-schnell");
-        expect(prompt).toBe("fixed editorial still life");
+        expect(prompt).toBe(imagePrompt);
+        expect(prompt).not.toContain(brief.theme);
+        expect(prompt).not.toContain(brief.facts[0]?.claim);
         return { image: { bytes: jpegBytes, width: 1024, height: 576 }, attempts: 1 };
       },
       post: async (_appConfig, prepared) => {
         calls.post += 1;
+        expect(prepared.article.bodyMarkdown).toBe(secretBody);
         expect(await readFile(prepared.imagePath)).toEqual(Buffer.from(jpegBytes));
         return { exitCode: 0, draftUrl: "https://editor.note.com/notes/nofuro/edit/", errorText: null };
       },
@@ -129,9 +145,11 @@ describe("local draft", () => {
     await expect(access(join(dataDir, "images"))).rejects.toThrow();
     const stored = await treeText(dataDir);
     expect(stored).not.toContain(secretBody);
-    expect(stored).toContain(hashTopicUrl(topic.url));
+    expect(stored).not.toContain(brief.theme);
+    expect(stored).not.toContain(brief.facts[0]?.claim);
+    expect(stored).toContain(hashBriefIdentity(brief.facts.map((fact) => fact.sourceUrl)));
     expect(stored).toContain("https://editor.note.com/notes/nofuro/edit/");
-    expect(stored).not.toContain(topic.url);
+    expect(stored).not.toContain("https://example.com/a");
   });
 
   it("leaves no article body or image when posting fails", async () => {
@@ -140,23 +158,18 @@ describe("local draft", () => {
     directories.push(dataDir, tempDir);
     await mkdir(dataDir, { recursive: true });
     await mkdir(tempDir, { recursive: true });
-    const result = await createDraft(config(dataDir), {
-      title: "Evening bath",
-      url: "https://example.com/ofuro",
-      source: "editorial-research",
-      publishedAt: "2026-12-16T05:00:00.000Z",
-      description: secretBody,
-    }, { run: async () => ({}) }, () => new Date("2026-12-17T00:00:00.000Z"), {
+    const result = await createDraft(config(dataDir), brief, { run: async () => ({}) }, () => new Date("2026-12-17T00:00:00.000Z"), {
       tempDir,
-      generateArticle: async (_ai, _model, _topic, articleId, generatedAt) => ({
+      generateFromBrief: async (_ai, _model, _brief, articleId, generatedAt) => ({
         article: {
           version: "1",
           id: articleId,
           generatedAt,
           article: { ...validPayload.article, bodyMarkdown: secretBody },
-          imagePrompt: "fixed editorial still life",
+          imagePrompt: buildEyecatchPrompt(brief.sceneKey),
           meta: { ...validPayload.meta, topicUrl: "https://example.com/ofuro" },
         },
+        noteBodyMarkdown: secretBody,
         metrics: {
           inputTokens: 1,
           outputTokens: 1,
@@ -178,55 +191,43 @@ describe("local draft", () => {
     await expect(access(join(dataDir, "images"))).rejects.toThrow();
     const stored = await treeText(dataDir);
     expect(stored).not.toContain(secretBody);
+    expect(stored).not.toContain(brief.theme);
     expect(stored).toContain("post_failed");
-    expect(stored).not.toContain("https://example.com/ofuro");
+    expect(stored).not.toContain("https://example.com/a");
   });
 
   it("does not generate again when the ledger already has a saved draft", async () => {
     const dataDir = join(process.cwd(), ".test-tmp", randomUUID());
     directories.push(dataDir);
     await mkdir(dataDir, { recursive: true });
-    const topicUrl = "https://example.com/ofuro";
     await writeFile(join(dataDir, "ledger.jsonl"), `${JSON.stringify({
-      urlHash: hashTopicUrl(topicUrl),
+      urlHash: hashBriefIdentity(brief.facts.map((fact) => fact.sourceUrl)),
       draftUrl: "https://editor.note.com/notes/nkeep/edit/",
       at: "2026-12-10T00:00:00.000Z",
       status: "draft_saved",
     })}\n`);
-    const generateArticle = vi.fn();
-    const result = await createDraft(config(dataDir), {
-      title: "Evening bath",
-      url: topicUrl,
-      source: "editorial-research",
-      publishedAt: "2026-12-16T05:00:00.000Z",
-      description: secretBody,
-    }, { run: async () => ({}) }, () => new Date("2026-12-17T00:00:00.000Z"), {
+    const generateFromBrief = vi.fn();
+    const result = await createDraft(config(dataDir), brief, { run: async () => ({}) }, () => new Date("2026-12-17T00:00:00.000Z"), {
       tempDir: dataDir,
-      generateArticle,
+      generateFromBrief,
       generateEyecatch: vi.fn(),
       post: vi.fn(),
     });
     expect(result.status).toBe("duplicate");
     expect(result.draftUrl).toBe("https://editor.note.com/notes/nkeep/edit/");
-    expect(generateArticle).not.toHaveBeenCalled();
+    expect(generateFromBrief).not.toHaveBeenCalled();
   });
 });
 
 describe("draft command", () => {
-  it("deletes the topic file and does not print its description", async () => {
+  it("deletes the brief file and does not print its theme or claims", async () => {
     const dataDir = join(process.cwd(), ".test-tmp", randomUUID());
     directories.push(dataDir);
     await mkdir(dataDir, { recursive: true });
-    const topicPath = join(dataDir, "topic.json");
-    await writeFile(topicPath, JSON.stringify({
-      title: "Evening bath",
-      url: "https://example.com/ofuro",
-      source: "editorial-research",
-      publishedAt: "2026-12-16T05:00:00.000Z",
-      description: secretBody,
-    }));
+    const briefPath = join(dataDir, "brief.json");
+    await writeFile(briefPath, JSON.stringify(brief));
     const log = vi.spyOn(console, "log").mockImplementation(() => {});
-    const code = await runDraft(topicPath, {
+    const code = await runDraft(briefPath, {
       loadConfig: () => config(dataDir),
       createWorkersAi: () => ({ run: async () => ({}) }),
       createDraft: async () => ({
@@ -239,8 +240,9 @@ describe("draft command", () => {
       }),
     });
     expect(code).toBe(0);
-    await expect(access(topicPath)).rejects.toThrow();
-    expect(log.mock.calls.join("\n")).not.toContain(secretBody);
+    await expect(access(briefPath)).rejects.toThrow();
+    expect(log.mock.calls.join("\n")).not.toContain(brief.theme);
+    expect(log.mock.calls.join("\n")).not.toContain(brief.facts[0]?.claim);
     log.mockRestore();
   });
 });

@@ -21,10 +21,18 @@ export function hashTopicUrl(url: string): string {
   return createHash("sha256").update(url).digest("hex");
 }
 
+/** Dedup key for an editorial brief. Stores no theme, claim, or observation text. */
+export function hashBriefIdentity(sourceUrls: readonly string[]): string {
+  const canonical = [...new Set(sourceUrls)].sort().join("\n");
+  return createHash("sha256").update(canonical).digest("hex");
+}
+
 export function publicErrorText(error: unknown): string {
   const raw = error instanceof Error ? error.message : "Draft failed";
   const line = raw.split("\n")[0] ?? "Draft failed";
-  if (/bearer|api[_-]?token|password|secret|prompt|bodyMarkdown|description/iu.test(line)) return "Draft failed";
+  if (/bearer|api[_-]?token|password|secret|prompt|bodyMarkdown|description|article generation failed|theme|sceneKey|observation/iu.test(line)) {
+    return "Draft failed";
+  }
   return line.slice(0, 180);
 }
 
@@ -89,9 +97,12 @@ export async function appendLedger(dataDir: string, entry: LedgerEntry, now = ne
 }
 
 export async function findSavedDraft(dataDir: string, topicUrl: string, now = new Date()): Promise<LedgerEntry | null> {
-  const hash = hashTopicUrl(topicUrl);
+  return findSavedDraftByHash(dataDir, hashTopicUrl(topicUrl), now);
+}
+
+export async function findSavedDraftByHash(dataDir: string, urlHash: string, now = new Date()): Promise<LedgerEntry | null> {
   const matches = pruneLedgerEntries(await readLedger(dataDir), now)
-    .filter((entry) => entry.urlHash === hash && entry.status === "draft_saved");
+    .filter((entry) => entry.urlHash === urlHash && entry.status === "draft_saved");
   return matches.at(-1) ?? null;
 }
 

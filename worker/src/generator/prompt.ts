@@ -3,6 +3,15 @@ import type { EditorialCategory, SectionBrief, SectionRole } from "./brief";
 
 export const EYECATCH_IMAGE_PROMPT = `Quiet editorial photograph of a Japanese morning skincare ritual, seen from above at a slight angle. Only a woman's hands are visible, gently holding a small handmade ceramic bowl of clear water over a pale wooden tray. Beside it, a neatly folded ivory cotton cloth, a completely plain, unlabelled and unprinted frosted glass bottle, and a sheet of blank, unprinted textured washi paper. Soft natural window light, delicate shadows, generous negative space on the left side of the frame. Colour palette of ivory, washi beige and soft ink black, with one thin deep bordeaux silk cord as a subtle accent. Tactile materials, calm slow-beauty atmosphere, refined magazine photography, photorealistic, wide horizontal composition. No face, no text, no letters, no logo, no packaging labels, no newspaper, no documents, no calligraphy, no printed fabric, no symbols, no watermarks, no Mount Fuji, no cherry blossoms, no torii gate, no neon, no tourist landmarks.`;
 
+/** Visual rules shared by every eyecatch. The scene comes only from sceneKey. */
+export const EYECATCH_VISUAL_TEMPLATE = `Quiet editorial photograph, seen from above at a slight angle. Only a woman's hands are visible. Soft natural window light, delicate shadows, generous negative space on the left side of the frame. Colour palette of ivory, washi beige and soft ink black, with one thin deep bordeaux silk cord as a subtle accent. A neatly folded ivory cotton cloth, a completely plain, unlabelled and unprinted frosted glass bottle, and a sheet of blank, unprinted textured washi paper may appear only when the scene calls for them. Tactile materials, calm slow-beauty atmosphere, refined magazine photography, photorealistic, wide horizontal composition. No face, no text, no letters, no logo, no packaging labels, no newspaper, no documents, no calligraphy, no printed fabric, no symbols, no watermarks, no Mount Fuji, no cherry blossoms, no torii gate, no neon, no tourist landmarks.`;
+
+export function buildEyecatchPrompt(sceneKey: string): string {
+  const scene = sceneKey.replace(/[\r\n]+/gu, " ").replace(/\s+/gu, " ").trim();
+  if (!scene) throw new Error("sceneKey is required");
+  return `${EYECATCH_VISUAL_TEMPLATE} Scene: ${scene}.`;
+}
+
 /** Distilled system prompt for section-by-section generation. Do not expand into a full-article instruction. */
 export const SYSTEM_PROMPT = `You are an editor living in Japan, writing for JAPAN, THROUGH HER, an independent editorial magazine for women abroad aged 28-40 who care about skincare, quiet luxury and slow beauty, including affluent English-speaking readers in Southeast Asia.
 Write about Japanese beauty, aesthetics, culture and everyday life. Never treat Japan as a tourist destination; explore the values, habits and quiet logic behind everyday behaviour.
@@ -23,6 +32,21 @@ For this call, write only the article lead: 2-3 short plain-text sentences that 
 
 export const TITLE_SYSTEM_PROMPT = `You write quiet editorial titles for JAPAN, THROUGH HER.
 Return one English title only, 60-100 characters. No emoji, no exclamation marks, no clickbait, no quotes, no trailing period.`;
+
+/** Separate Japanese generation. Not a translation prompt. */
+export const JAPANESE_SYSTEM_PROMPT = `あなたは日本在住の編集者です。JAPAN, THROUGH HER の英語記事と同じ事実と観察を、日本語の読者向けに自然なエディトリアルとして書き直します。
+逐語訳はしないでください。英語の文の対応や語順をなぞらず、同じ材料から静かな日本語の文章を編集し直します。
+規則:
+- 渡された事実だけを使う。数値、名前、日付、製品、URLを作らない。
+- 事実と観察を混ぜない。観察は観察として書く。
+- 日本人女性を一般化しない。日本を美化しない。
+- 架空の人物、経歴、一人称の体験談を書かない。
+- 絵文字、煽り、感嘆符を使わない。
+- 富士山、桜、鳥居などの観光モチーフに頼らない。
+- 見出し、タイトル、箇条書き、コードフェンス、前置きは返さない。Markdownの段落だけを返す。`;
+
+export const JAPANESE_LEAD_SYSTEM_PROMPT = `${JAPANESE_SYSTEM_PROMPT}
+この呼び出しではリードだけを書く。短い文を2〜3文。習慣か場面から入る。見出しは付けない。`;
 
 export const SECTION_REPAIR_SYSTEM_PROMPT = `Return corrected Markdown paragraphs only for one article section. No heading, title, list, code fence, or preamble. Use only allowed facts and numbers. Keep a quiet JAPAN, THROUGH HER editorial voice. Do not generalise about Japanese women or invent facts. Ban meta phrases (announcement, release says, readers can, observation suggests, interpretive, verification, framing device). Do not include price, volume, channels, or company details.`;
 

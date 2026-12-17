@@ -48,12 +48,12 @@ export interface GenerationOptions {
   titleMaxTokens?: number;
 }
 
-interface Message {
+export interface Message {
   role: "system" | "user";
   content: string;
 }
 
-interface UsageAccumulator {
+export interface UsageAccumulator {
   inputTokens: number;
   outputTokens: number;
   measuredCalls: number;
@@ -251,7 +251,7 @@ async function runModel(
   return raw;
 }
 
-async function generateWithRetries<T>(
+export async function generateWithRetries<T>(
   ai: AiRunner,
   model: string,
   usage: UsageAccumulator,

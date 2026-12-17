@@ -8,6 +8,18 @@ export const BANNED_META_VOCAB_PATTERN =
 export const HEDGE_PATTERN =
   /\b(?:appears to|seem(?:s|ed)? to|may(?:be)?|might|possibly|perhaps|unclear|unknown|if confirmed|not settled|cannot (?:yet )?confirm|remain(?:s)? uncertain)\b/iu;
 
+/** Claims that treat Japanese women as a single type. */
+export const GENERALIZATION_PATTERN =
+  /\b(?:all|every)\s+Japanese\s+women\b|\bJapanese\s+women\s+(?:are|always|never|all)\b|\b(?:every|all)\s+women\s+in\s+Japan\b|\b(?:the\s+)?Japanese\s+woman\s+(?:is|always|never)\b/iu;
+
+/** Invented first-person memories and personal anecdotes. */
+export const ANECDOTE_PATTERN =
+  /\b(?:I|we)\s+(?:remember|grew up|once|used to|learned)\b|\bmy\s+(?:mother|grandmother|childhood|memory|memories)\b|\bwhen I was\b|\bI (?:have|had) always\b/iu;
+
+/** Sensational wording beyond exclamation marks and emoji. */
+export const HYPE_PATTERN =
+  /\b(?:shocking|amazing|unbelievable|you won't believe|must[- ]see|game[- ]changer|insane|stunning|ultimate guide)\b/iu;
+
 /** Commercial / company detail that belongs in the Product memo, not body prose. */
 export const COMMERCIAL_DETAIL_PATTERN =
   /(?:¥|￥|US\$|\$)\s*[\d,]+|\b\d+\s*(?:mL|ml|g\b|kg\b)|(?:priced at|tax[- ]included|including tax|sales channels?|headquartered|representative director|\bAmazon\b|\bQoo10\b|\bRakuten\b|TikTok Shop)/iu;
@@ -34,6 +46,18 @@ export function hedgeCount(value: string): number {
 
 export function hasCommercialDetails(value: string): boolean {
   return COMMERCIAL_DETAIL_PATTERN.test(value);
+}
+
+export function hasGeneralization(value: string): boolean {
+  return GENERALIZATION_PATTERN.test(value);
+}
+
+export function hasFictionalAnecdote(value: string): boolean {
+  return ANECDOTE_PATTERN.test(value);
+}
+
+export function hasHypeWording(value: string): boolean {
+  return HYPE_PATTERN.test(value);
 }
 
 export function isCommercialSentence(value: string): boolean {

@@ -2,6 +2,9 @@ import { z } from "zod";
 import {
   hasBannedMetaVocabulary,
   hasCommercialDetails,
+  hasFictionalAnecdote,
+  hasGeneralization,
+  hasHypeWording,
   hedgeCount,
 } from "./editorial-constraints";
 
@@ -84,7 +87,16 @@ export function hasValidGlossaryUsage(value: string): boolean {
 function hasNoHypeOrTouristMotifs(value: string): boolean {
   if (/[!！]/u.test(value)) return false;
   if (/[\u{1F300}-\u{1FAFF}]/u.test(value)) return false;
+  if (hasHypeWording(value)) return false;
   return !/\bMount Fuji\b|\bcherry blossoms?\b|\btorii\b/iu.test(value);
+}
+
+function hasNoGeneralization(value: string): boolean {
+  return !hasGeneralization(value);
+}
+
+function hasNoFictionalAnecdote(value: string): boolean {
+  return !hasFictionalAnecdote(value);
 }
 
 function hasNoBannedMetaVocabulary(value: string): boolean {
@@ -114,6 +126,8 @@ export const leadSchema = z.string().min(1)
     return (sentences?.length ?? 0) >= 2 && (sentences?.length ?? 0) <= 3;
   }, "lead must contain 2-3 sentences")
   .refine(hasNoHypeOrTouristMotifs, "lead must avoid hype, emoji, and tourist motifs")
+  .refine(hasNoGeneralization, "lead must not generalise about Japanese women")
+  .refine(hasNoFictionalAnecdote, "lead must not invent a personal anecdote")
   .refine(hasNoBannedMetaVocabulary, "lead must avoid banned meta vocabulary")
   .refine(hasNoCommercialDetails, "lead must not include price, volume, channels, or company details")
   .refine(hasAtMostOneHedge, "lead may include at most one soft hedge");
@@ -134,6 +148,8 @@ export const sectionBodySchema = z.string().min(1)
     });
   }, "each section paragraph should have about 5-6 sentences")
   .refine(hasNoHypeOrTouristMotifs, "section must avoid hype, emoji, and tourist motifs")
+  .refine(hasNoGeneralization, "section must not generalise about Japanese women")
+  .refine(hasNoFictionalAnecdote, "section must not invent a personal anecdote")
   .refine(hasNoBannedMetaVocabulary, "section must avoid banned meta vocabulary")
   .refine(hasNoCommercialDetails, "section must not include price, volume, channels, or company details")
   .refine(hasValidGlossaryUsage, "glossary terms must use romaji (漢字) — gloss once");
@@ -144,6 +160,8 @@ const markdownBodySchema = bodyBaseSchema
   .refine(hasFourSectionsTwoParagraphs, "bodyMarkdown must use 4 sections with exactly 2 paragraphs each")
   .refine(hasNoRepeatedShingles, "bodyMarkdown must not repeat phrases or paragraphs")
   .refine(hasNoHypeOrTouristMotifs, "bodyMarkdown must avoid hype, emoji, and tourist motifs")
+  .refine(hasNoGeneralization, "bodyMarkdown must not generalise about Japanese women")
+  .refine(hasNoFictionalAnecdote, "bodyMarkdown must not invent a personal anecdote")
   .refine(hasNoBannedMetaVocabulary, "bodyMarkdown must avoid banned meta vocabulary")
   .refine(hasNoCommercialDetails, "bodyMarkdown must not include price, volume, channels, or company details")
   .refine(hasValidGlossaryUsage, "glossary terms must use romaji (漢字) — gloss once")
@@ -160,7 +178,11 @@ export const markdownArticleSchema = z.object({
 export type MarkdownArticle = z.infer<typeof markdownArticleSchema>;
 
 export const titleSchema = z.string().min(60).max(100)
-  .refine((value) => !/[!！]|\p{Extended_Pictographic}/u.test(value), "title must avoid hype and emoji");
+  .refine((value) => !/[!！]|\p{Extended_Pictographic}/u.test(value), "title must avoid hype and emoji")
+  .refine((value) => !hasHypeWording(value), "title must avoid hype")
+  .refine(hasNoGeneralization, "title must not generalise about Japanese women")
+  .refine(hasNoFictionalAnecdote, "title must not invent a personal anecdote")
+  .refine((value) => !/\bMount Fuji\b|\bcherry blossoms?\b|\btorii\b/iu.test(value), "title must avoid tourist motifs");
 
 export const generatedArticleSchema = z.object({
   version: z.literal("1"),

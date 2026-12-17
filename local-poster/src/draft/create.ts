@@ -3,15 +3,16 @@ import { rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ulid } from "ulid";
-import { generateArticle } from "../../../worker/src/generator/article";
-import type { AiRunner, Topic } from "../../../worker/src/types";
+import { generateArticleFromBrief } from "../../../worker/src/generator/from-brief";
+import type { ContentBrief } from "../../../worker/src/generator/content-brief";
+import type { AiRunner } from "../../../worker/src/types";
 import { generateFluxEyecatch } from "../ai/eyecatch";
 import type { AppConfig } from "../config";
 import { postPreparedArticle } from "../poster/post";
 import {
   appendLedger,
-  findSavedDraft,
-  hashTopicUrl,
+  findSavedDraftByHash,
+  hashBriefIdentity,
   pruneDiagnostics,
   pruneLedger,
   writeFailureNote,
@@ -29,14 +30,14 @@ export interface DraftResult {
 }
 
 interface DraftDependencies {
-  generateArticle: typeof generateArticle;
+  generateFromBrief: typeof generateArticleFromBrief;
   generateEyecatch: typeof generateFluxEyecatch;
   post: typeof postPreparedArticle;
   tempDir: string;
 }
 
 const defaultDependencies: DraftDependencies = {
-  generateArticle,
+  generateFromBrief: generateArticleFromBrief,
   generateEyecatch: generateFluxEyecatch,
   post: postPreparedArticle,
   tempDir: tmpdir(),
@@ -50,13 +51,14 @@ async function writeTempImage(bytes: Uint8Array, directory: string): Promise<str
 
 export async function createDraft(
   config: AppConfig,
-  topic: Topic,
+  brief: ContentBrief,
   ai: AiRunner,
   now = () => new Date(),
   dependencies: DraftDependencies = defaultDependencies,
 ): Promise<DraftResult> {
   const generatedAt = now().toISOString();
   const id = ulid();
+  const briefHash = hashBriefIdentity(brief.facts.map((fact) => fact.sourceUrl));
   let imagePath: string | null = null;
   let imageAttempts = 0;
   let title = "";
@@ -64,7 +66,7 @@ export async function createDraft(
     await purgeLegacyContent(config.dataDir);
     await pruneLedger(config.dataDir, now());
     await pruneDiagnostics(config.dataDir, now());
-    const saved = await findSavedDraft(config.dataDir, topic.url, now());
+    const saved = await findSavedDraftByHash(config.dataDir, briefHash, now());
     if (saved && !config.dryRun) {
       return {
         id,
@@ -76,14 +78,7 @@ export async function createDraft(
       };
     }
 
-    const generated = await dependencies.generateArticle(
-      ai,
-      config.llmModel,
-      topic,
-      id,
-      generatedAt,
-      { temperature: 0.35, leadMaxTokens: 150, sectionMaxTokens: 450, titleMaxTokens: 80 },
-    );
+    const generated = await dependencies.generateFromBrief(ai, config.llmModel, brief, id, generatedAt);
     const eyecatch = await dependencies.generateEyecatch(ai, config.imageModel, generated.article.imagePrompt);
     imageAttempts = eyecatch.attempts;
     title = generated.article.article.title;
@@ -94,13 +89,16 @@ export async function createDraft(
     imagePath = await writeTempImage(eyecatch.image.bytes, dependencies.tempDir);
     const posted = await dependencies.post(config, {
       id,
-      article: generated.article.article,
+      article: {
+        ...generated.article.article,
+        bodyMarkdown: generated.noteBodyMarkdown,
+      },
       imagePath,
       meta: generated.article.meta,
     });
     const status: LedgerStatus = posted.exitCode === 0 ? "draft_saved" : "post_failed";
     await appendLedger(config.dataDir, {
-      urlHash: hashTopicUrl(topic.url),
+      urlHash: briefHash,
       draftUrl: posted.draftUrl,
       at: generatedAt,
       status,
@@ -116,7 +114,7 @@ export async function createDraft(
     };
   } catch (error) {
     await appendLedger(config.dataDir, {
-      urlHash: hashTopicUrl(topic.url),
+      urlHash: briefHash,
       draftUrl: null,
       at: generatedAt,
       status: "generation_failed",
