@@ -7,19 +7,14 @@ binding = "AI"
 
 [[kv_namespaces]]
 binding = "KV"
-id = "replace_with_kv_namespace_id"
-preview_id = "replace_with_preview_kv_namespace_id"
+id = "a3c1ac9168cf4837ae19a9b961560203"
 
 [[r2_buckets]]
 binding = "R2"
 bucket_name = "note-auto-images"
-preview_bucket_name = "note-auto-images-dev"
-
-[triggers]
-crons = ["0 0 * * *"]
 
 [vars]
-ENVIRONMENT = "development"
+ENVIRONMENT = "production"
 LLM_MODEL = "@cf/meta/llama-3.3-70b-instruct-fp8-fast"
 IMAGE_MODEL = "@cf/black-forest-labs/flux-1-schnell"
 IMAGE_WIDTH = "1024"
@@ -28,7 +23,8 @@ LLM_TEMPERATURE = "0.35"
 LLM_LEAD_MAX_TOKENS = "150"
 LLM_SECTION_MAX_TOKENS = "450"
 LLM_TITLE_MAX_TOKENS = "80"
-LOCAL_WEBHOOK_URL = "http://127.0.0.1:8788/api/v1/articles"
+LOCAL_WEBHOOK_URL = "https://hook.umeyouhei.work/api/v1/articles"
+PUBLIC_BASE_URL = "https://note-auto-publisher.yoheiumezu.workers.dev"
 R2_BUCKET_NAME = "note-auto-images"
 NEWS_SOURCES_JSON = '[{"name":"prtimes","url":"https://prtimes.jp/index.rdf"},{"name":"reddit-japantravel","url":"https://www.reddit.com/r/JapanTravel/new.json?limit=25"}]'
 

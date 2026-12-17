@@ -19,6 +19,8 @@ export interface Env {
   DRY_RUN?: string;
   REDELIVERY_SECRET?: string;
   MANUAL_RUN_SECRET?: string;
+  IMAGE_SIGNING_SECRET?: string;
+  PUBLIC_BASE_URL?: string;
   NEWS_SOURCES_JSON: string;
   LOCAL_WEBHOOK_URL: string;
   LOCAL_WEBHOOK_SECRET: string;

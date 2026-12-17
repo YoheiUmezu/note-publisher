@@ -21,6 +21,8 @@ describe("daily runtime", () => {
     expect(localSources.join("\n")).not.toMatch(/generateArticle|generateImage|AI\.run/u);
     const wrangler = await readFile(join(process.cwd(), "..", "worker", "wrangler.toml"), "utf8");
     expect(wrangler).toContain('LLM_MODEL = "@cf/meta/llama-3.3-70b-instruct-fp8-fast"');
-    expect(wrangler).toContain('crons = ["0 0 * * *"]');
+    expect(wrangler).not.toMatch(/^\s*crons\s*=/mu);
+    const workerIndex = await readFile(join(process.cwd(), "..", "worker", "src", "index.ts"), "utf8");
+    expect(workerIndex).toContain("/admin/run");
   });
 });

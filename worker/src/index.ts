@@ -1,5 +1,6 @@
 import type { Env } from "./config";
 import { redeliverDeadLetter } from "./delivery/redeliver";
+import { verifySignedImageUrl } from "./delivery/r2";
 import { runPipeline } from "./pipeline/orchestrator";
 import { ULID_PATTERN } from "./generator/schema";
 
@@ -23,6 +24,19 @@ export default {
     const url = new URL(request.url);
     if (request.method === "GET" && url.pathname === "/health") {
       return Response.json({ ok: true, service: "note-auto-publisher" });
+    }
+    if (request.method === "GET" && url.pathname.startsWith("/images/")) {
+      const key = decodeURIComponent(url.pathname.slice("/images/".length));
+      const valid = await verifySignedImageUrl(env, key, url.searchParams.get("expires"), url.searchParams.get("token"));
+      if (!valid) return Response.json({ ok: false, error: "UNAUTHORIZED" }, { status: 401 });
+      const object = await env.R2.get(key);
+      if (!object) return Response.json({ ok: false, error: "NOT_FOUND" }, { status: 404 });
+      return new Response(object.body, {
+        headers: {
+          "Content-Type": object.httpMetadata?.contentType ?? "image/jpeg",
+          "Cache-Control": "private, max-age=3600",
+        },
+      });
     }
     if (request.method === "POST" && url.pathname === "/admin/run") {
       const authorized = await secretsEqual(request.headers.get("X-Run-Secret") ?? "", env.MANUAL_RUN_SECRET ?? "");
