@@ -70,7 +70,7 @@ export function extractProductMemoFields(text: string): ProductMemoFields {
   const company = text.match(/\b([A-Z][A-Za-z0-9&.'\-\s]{2,60}?)\s+(?:launched|released|founded|announced)/u)?.[1]?.trim()
     ?? null;
   const headquarters = text.match(/headquartered in ([^.;]+)/iu)?.[1]?.trim()
-    ?? text.match(/\b(?:in|at)\s+([A-Za-z\s\-]+(?:,\s*[A-Za-z\s\-]+)*Tokyo)/iu)?.[1]?.trim()
+    ?? text.match(/\b(?:in|at)\s+([A-Za-z\s-]+(?:,\s*[A-Za-z\s-]+)*Tokyo)/iu)?.[1]?.trim()
     ?? null;
 
   return { price, volume, channels, company, headquarters };

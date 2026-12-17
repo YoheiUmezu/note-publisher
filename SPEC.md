@@ -54,7 +54,7 @@
                               │        ▼                            │
                               │ Playwright (Chromium + auth.json)   │
                               │   └─ editor.note.com/new へ下書き保存│
-                              │        ├─ 成功 → articles/posted/ へ移動
+                              │        ├─ 成功 → 本文と画像を削除し受領だけ残す
                               │        └─ 失敗 → screenshot + 通知    │
                               └─────────────────────────────────────┘
 ```
@@ -68,9 +68,11 @@
 5. `T+2min` FLUX で画像生成 → 1024×576 JPEG（品質 80、目標 300KB 以下）に変換 → R2 へ `images/YYYY/MM/DD/<ulid>.jpg` で PUT。公開はしない（presigned URL 発行）
 6. `T+3min` ローカル Webhook へ POST（ペイロード全体 1MB 以下に抑える、画像は URL 参照のみ）。成功(200)で `run:state` を `posted` に更新
 7. ローカル側で Hono が受信 → キュー保存 → **即時レスポンス 200**（投稿処理は非同期的に行わない。Playwright 実行は別プロセス `npm run post` を手動/別 cron で起動する設計 ※）
-8. `npm run post` がキュー先頭 1 件を Playwright で下書き保存 → 成功で `posted/` へ移動、失敗で screenshot + 通知 + キューに残す（自動リトライしない）
+8. `npm run post` がキュー先頭 1 件を Playwright で下書き保存 → 成功で本文 JSON と画像を削除し、`posted/` には id・下書き URL・時刻・topic URL だけの受領を残す。失敗で screenshot + 通知 + キューに残す（自動リトライしない）
 
 > ※設計判断: Webhook 受信処理の中で Playwright を起動すると、Worker のフェッチタイムアウト（`fetch` に明示 timeout なしでも Tunnel 経由の長時間接続は不安定）とブラウザ障害が混ざるため、**受信と投稿は分離**する。ローカルは `launchd`（macOS）で毎時 0 分に `npm run post` を起動し、キューが空なら即終了（0 秒で return）する運用とする。
+>
+> Cron を使わず 1 本だけ作る場合は `npm run draft -- topic.json`。本文は Worker と同じ `generateArticle`（セクション分割、temperature 0.35、リード 150、セクション 450、タイトル 80）で、アイキャッチは毎回 Workers AI の FLUX Schnell と固定 `EYECATCH_IMAGE_PROMPT` で生成する。ローカルに保存済みの画像やプレス写真は使わない。
 
 ---
 
@@ -117,7 +119,7 @@ note-auto-publisher/
     ├── data/                    # gitignore（絶対パスは環境変数 DATA_DIR で上書き可）
     │   ├── articles/
     │   │   ├── queue/           # 未投稿の記事 JSON（ULID.json）
-    │   │   ├── posted/          # 投稿成功済み（YYYY-MM/ サブディレクトリ）
+    │   │   ├── posted/          # 成功受領のみ（本文・画像は残さない）
     │   │   └── failed/          # 失敗済み（screenshot 参照つきメタ付与）
     │   ├── screenshots/         # 失敗時スクリーンショット（保持 30 日）
     │   └── .lock/               # 二重起動防止ロック（mkdir 方式）
@@ -332,9 +334,9 @@ NEWS_SOURCES_JSON = '[{"name":"prtimes","url":"https://prtimes.jp/index.rdf"},{"
 
 - ファイル名: `<ulid>.json`（同一記事の二重受信対策に `meta.topicUrl` の sha256 付加: `<ulid>__<sha8>.json`）
 - 書き込み: `<ulid>.tmp` に書き → `rename` で原子移動
-- ステータス遷移: `queue/` → 成功時 `posted/YYYY-MM/` へ移動 / 失敗時 `failed/` へ移動（JSON に `{"error": {...}, "screenshot": "..."}` を追記）
+- ステータス遷移: `queue/` → 成功時は本文と `images/<ulid>.jpg` を削除し、`posted/YYYY-MM/` に受領（`version: "receipt"`、id、draftUrl、postedAt、topicUrl）だけを書く / 失敗時 `failed/` へ移動（JSON に `{"error": {...}, "screenshot": "..."}` を追記）
 - **二重起動防止**: 起動時に `data/.lock/` を `mkdir`（既存なら stale 判定: 内の `pid` ファイルのプロセス存在確認。生存なら exit 2）し、終了時に削除
-- **受信冪等性**: 同じロック配下で `queue/`・`posted/`・`failed/` を確認し、重複判定・画像保存・キュー投入を原子的に行う。`posted/` は絶対に再キューせず、`failed/` は `npm run recover -- <ulid>` の明示操作でのみ再キューする
+- **受信冪等性**: 同じロック配下で `queue/`・`posted/`・`failed/` を確認し、重複判定・画像保存・キュー投入を原子的に行う。`posted/` の受領は再キューせず、`failed/` は `npm run recover -- <ulid>` の明示操作でのみ再キューする
 
 ### 4.3 初回手動ログイン（`npm run auth`）
 
@@ -355,7 +357,7 @@ npm run auth           # src/auth/login.ts
 5. 画像設定: 見出し画像は **presigned URL からダウンロード済みのローカルファイル**をアップロード（setInputFiles）。アップロード完了を `waitForResponse`/`waitForSelector` で確認（タイムアウト 60s）
 6. ハッシュタグ入力（note のタグ欄へ逐次入力 + Enter）
 7. **保存ボタン押下（下書き保存）**。`NOTE_DRAFT_ONLY !== "false"` の場合、公開ボタンは選択しない。万が一「公開」ダイアログが出たらキャンセル
-8. 成功確認: 保存後 URL が `/notes/<id>/edit` 等になることを `waitForURL` で検証 → `posted/` へ移動、`POST_DRAFT_SAVED` 通知（記事タイトル・下書きURL 付き）
+8. 成功確認: 保存後 URL が `/notes/<id>/edit` 等になることを `waitForURL` で検証 → 本文と画像を削除して受領だけ `posted/` に残す、`POST_DRAFT_SAVED` 通知（記事タイトル・下書きURL 付き）
 9. 失敗: スクリーンショット `screenshots/<ulid>_<reason>_<timestamp>.png` → `failed/` へ移動・`POST_FAILED` 通知 → **自動リトライしない**（次回サイクルで人間が確認）
 
 ### 4.5 `selectors.ts` の分離（単一集約）
@@ -447,7 +449,7 @@ export const SELECTORS = {
 - [ ] KV/R2/AI 設定、`wrangler dev` での Cron 手動発火（`curl "http://localhost:8787/__scheduled?cron=0+0+*+*+*"`）
 - [ ] crawler + dedup + LLM 生成 + FLUX 画像 + R2 + Webhook POST（この Phase では `LOCAL_WEBHOOK_URL` にローカル dev サーバー直 IP:8788 を指定し Tunnel はまだ使わない）
 - [ ] プロンプトの品質検証: 生成記事 5 本を目視レビュー（結論ファースト/円ドル併記/固有名詞/ Sources の要件充足）
-- [ ] DoD: `wrangler dev` 1 回の実行で、ローカルサーバーの `posted/` まで記事が流れる
+- [ ] DoD: `wrangler dev` 1 回の実行で、ローカルサーバーの `posted/` に本文なしの受領が残る
 
 ### Phase 4 — Tunnel 結合・本番化（完了目標: 無人運用開始）
 

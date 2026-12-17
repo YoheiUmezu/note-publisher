@@ -27,6 +27,10 @@ beforeEach(async () => {
     sessionReauthCooldownMinutes: 360,
     noteDraftOnly: true,
     enablePublishConfirm: "",
+    cloudflareAccountId: "",
+    cloudflareApiToken: "",
+    llmModel: "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
+    imageModel: "@cf/black-forest-labs/flux-1-schnell",
   };
 });
 

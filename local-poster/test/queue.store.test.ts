@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { mkdir, readdir, rm } from "node:fs/promises";
+import { access, mkdir, readFile, readdir, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { acquireLock, LockHeldError } from "../src/queue/lock";
@@ -26,7 +26,17 @@ describe("queue store", () => {
     expect(queued?.entry.id).toBe(entry.id);
     await markPosted(dataDir, entry, queued?.path ?? "", "https://editor.note.com/notes/n123/edit", "2026-12-07T01:00:00.000Z");
     expect(await peekNextArticle(dataDir)).toBeNull();
-    expect(await readdir(join(dataDir, "articles", "posted", "2026-12"))).toHaveLength(1);
+    const [receiptName] = await readdir(join(dataDir, "articles", "posted", "2026-12"));
+    const receipt = JSON.parse(await readFile(join(dataDir, "articles", "posted", "2026-12", receiptName ?? ""), "utf8"));
+    expect(receipt).toEqual({
+      version: "receipt",
+      id: articleId,
+      postedAt: "2026-12-07T01:00:00.000Z",
+      draftUrl: "https://editor.note.com/notes/n123/edit",
+      meta: { topicUrl: validPayload.meta.topicUrl },
+    });
+    expect(receipt.article).toBeUndefined();
+    await expect(access(join(dataDir, "images", `${articleId}.jpg`))).rejects.toThrow();
   });
 
   it("moves a failed article with error metadata", async () => {

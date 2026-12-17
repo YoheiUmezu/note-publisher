@@ -174,9 +174,16 @@ export async function markPosted(
   const destinationDir = join(dataDir, "articles", "posted", month);
   await mkdir(destinationDir, { recursive: true });
   const destination = join(destinationDir, basename(queuePath));
-  const updated = { ...entry, postedAt, draftUrl };
-  await writeJsonAtomic(destination, entry.id, updated);
+  const receipt = {
+    version: "receipt" as const,
+    id: entry.id,
+    postedAt,
+    draftUrl,
+    meta: { topicUrl: entry.meta.topicUrl },
+  };
+  await writeJsonAtomic(destination, entry.id, receipt);
   await rm(queuePath);
+  await rm(join(dataDir, "images", basename(entry.image.localPath)), { force: true });
   return destination;
 }
 

@@ -112,7 +112,11 @@ Cron は `0 0 * * *`（UTC、毎日 09:00 JST）です。Phase 3 のローカル
 npm run validate
 ```
 
-`failed/` の記事を人間が明示的に再キューする場合だけ、次を実行します。`posted/` は再キューできません。
+手元で 1 本だけ作るときは、Worker Cron を待たず `npm run draft -- topic.json` を使います。本文はお風呂の検証下書きと同じセクション分割プロンプト（`generateArticle`、temperature 0.35、リード 150、セクション 450、タイトル 80）で Workers AI が書きます。アイキャッチは毎回 `@cf/black-forest-labs/flux-1-schnell` に固定の `EYECATCH_IMAGE_PROMPT` を渡して作り、1024×576 JPEG にしてから note の下書きへ載せます。プレス写真や、以前保存した JPEG は使いません。
+
+`topic.json` は `title`、`url`、`source`、`publishedAt`、`description` を持つオブジェクトです。`CLOUDFLARE_ACCOUNT_ID` と `CLOUDFLARE_API_TOKEN` が必要です。下書き保存に成功すると、ローカルの本文 JSON と画像は削除され、`posted/` には id・下書き URL・時刻・topic URL だけの受領が残ります。失敗したキューは再投稿できるよう残します。`DRY_RUN=true` ではファイルを書きません。
+
+`failed/` の記事を人間が明示的に再キューする場合だけ、次を実行します。`posted/` の受領は再キューできません。
 
 ```bash
 npm run recover --workspace local-poster -- <article-ulid>
