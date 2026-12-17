@@ -18,7 +18,8 @@
     "typecheck": "npm run typecheck --workspaces --if-present",
     "validate": "npm run validate --workspace worker && npm run validate --workspace local-poster",
     "auth": "npm run auth --workspace local-poster",
-    "post": "npm run post --workspace local-poster"
+    "post": "npm run post --workspace local-poster",
+    "draft": "npm run draft --workspace local-poster"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.1",

@@ -1,0 +1,130 @@
+import { randomUUID } from "node:crypto";
+import { rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { ulid } from "ulid";
+import { generateArticle } from "../../../worker/src/generator/article";
+import type { AiRunner, Topic } from "../../../worker/src/types";
+import { generateFluxEyecatch } from "../ai/eyecatch";
+import type { AppConfig } from "../config";
+import { postPreparedArticle } from "../poster/post";
+import {
+  appendLedger,
+  findSavedDraft,
+  hashTopicUrl,
+  pruneDiagnostics,
+  pruneLedger,
+  writeFailureNote,
+} from "../retention/ledger";
+import type { LedgerStatus } from "../retention/ledger";
+import { purgeLegacyContent } from "../retention/purge";
+
+export interface DraftResult {
+  id: string;
+  title: string;
+  draftUrl: string | null;
+  exitCode: number;
+  status: "dry_run" | "draft_saved" | "post_failed" | "generation_failed" | "duplicate";
+  imageAttempts: number;
+}
+
+interface DraftDependencies {
+  generateArticle: typeof generateArticle;
+  generateEyecatch: typeof generateFluxEyecatch;
+  post: typeof postPreparedArticle;
+  tempDir: string;
+}
+
+const defaultDependencies: DraftDependencies = {
+  generateArticle,
+  generateEyecatch: generateFluxEyecatch,
+  post: postPreparedArticle,
+  tempDir: tmpdir(),
+};
+
+async function writeTempImage(bytes: Uint8Array, directory: string): Promise<string> {
+  const path = join(directory, `eyecatch-${randomUUID()}.jpg`);
+  await writeFile(path, bytes, { mode: 0o600 });
+  return path;
+}
+
+export async function createDraft(
+  config: AppConfig,
+  topic: Topic,
+  ai: AiRunner,
+  now = () => new Date(),
+  dependencies: DraftDependencies = defaultDependencies,
+): Promise<DraftResult> {
+  const generatedAt = now().toISOString();
+  const id = ulid();
+  let imagePath: string | null = null;
+  let imageAttempts = 0;
+  let title = "";
+  try {
+    await purgeLegacyContent(config.dataDir);
+    await pruneLedger(config.dataDir, now());
+    await pruneDiagnostics(config.dataDir, now());
+    const saved = await findSavedDraft(config.dataDir, topic.url, now());
+    if (saved && !config.dryRun) {
+      return {
+        id,
+        title: "",
+        draftUrl: saved.draftUrl,
+        exitCode: 0,
+        status: "duplicate",
+        imageAttempts: 0,
+      };
+    }
+
+    const generated = await dependencies.generateArticle(
+      ai,
+      config.llmModel,
+      topic,
+      id,
+      generatedAt,
+      { temperature: 0.35, leadMaxTokens: 150, sectionMaxTokens: 450, titleMaxTokens: 80 },
+    );
+    const eyecatch = await dependencies.generateEyecatch(ai, config.imageModel, generated.article.imagePrompt);
+    imageAttempts = eyecatch.attempts;
+    title = generated.article.article.title;
+    if (config.dryRun) {
+      return { id, title, draftUrl: null, exitCode: 0, status: "dry_run", imageAttempts };
+    }
+
+    imagePath = await writeTempImage(eyecatch.image.bytes, dependencies.tempDir);
+    const posted = await dependencies.post(config, {
+      id,
+      article: generated.article.article,
+      imagePath,
+      meta: generated.article.meta,
+    });
+    const status: LedgerStatus = posted.exitCode === 0 ? "draft_saved" : "post_failed";
+    await appendLedger(config.dataDir, {
+      urlHash: hashTopicUrl(topic.url),
+      draftUrl: posted.draftUrl,
+      at: generatedAt,
+      status,
+    }, now());
+    if (posted.exitCode !== 0) await writeFailureNote(config.dataDir, status, new Error(posted.errorText ?? "Post failed"), now());
+    return {
+      id,
+      title,
+      draftUrl: posted.draftUrl,
+      exitCode: posted.exitCode,
+      status,
+      imageAttempts,
+    };
+  } catch (error) {
+    await appendLedger(config.dataDir, {
+      urlHash: hashTopicUrl(topic.url),
+      draftUrl: null,
+      at: generatedAt,
+      status: "generation_failed",
+    }, now()).catch(() => undefined);
+    await writeFailureNote(config.dataDir, "generation_failed", error, now()).catch(() => undefined);
+    return { id, title, draftUrl: null, exitCode: 1, status: "generation_failed", imageAttempts };
+  } finally {
+    if (imagePath) await rm(imagePath, { force: true });
+    await pruneDiagnostics(config.dataDir, now()).catch(() => undefined);
+  }
+}

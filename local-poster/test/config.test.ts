@@ -7,6 +7,8 @@ describe("publish safety", () => {
   it("defaults to draft-only and requires both explicit publish settings", () => {
     const defaults = loadConfig(environment);
     expect(defaults.noteDraftOnly).toBe(true);
+    expect(defaults.llmModel).toBe("@cf/meta/llama-3.3-70b-instruct-fp8-fast");
+    expect(defaults.imageModel).toBe("@cf/black-forest-labs/flux-1-schnell");
     expect(defaults.autoRelogin).toBe(false);
     expect(defaults.sessionReauthCooldownMinutes).toBe(360);
     expect(isPublishApproved(defaults)).toBe(false);

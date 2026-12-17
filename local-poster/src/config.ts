@@ -15,6 +15,10 @@ const configSchema = z.object({
   SESSION_REAUTH_COOLDOWN_MINUTES: z.coerce.number().int().min(0).max(1440).default(360),
   NOTE_DRAFT_ONLY: z.enum(["true", "false"]).default("true").transform((value) => value === "true"),
   ENABLE_PUBLISH_CONFIRM: z.string().default(""),
+  CLOUDFLARE_ACCOUNT_ID: z.string().default(""),
+  CLOUDFLARE_API_TOKEN: z.string().default(""),
+  LLM_MODEL: z.string().min(1).default("@cf/meta/llama-3.3-70b-instruct-fp8-fast"),
+  IMAGE_MODEL: z.string().min(1).default("@cf/black-forest-labs/flux-1-schnell"),
 });
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env) {
@@ -33,6 +37,10 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env) {
     sessionReauthCooldownMinutes: parsed.SESSION_REAUTH_COOLDOWN_MINUTES,
     noteDraftOnly: parsed.NOTE_DRAFT_ONLY,
     enablePublishConfirm: parsed.ENABLE_PUBLISH_CONFIRM,
+    cloudflareAccountId: parsed.CLOUDFLARE_ACCOUNT_ID,
+    cloudflareApiToken: parsed.CLOUDFLARE_API_TOKEN,
+    llmModel: parsed.LLM_MODEL,
+    imageModel: parsed.IMAGE_MODEL,
   };
 }
 

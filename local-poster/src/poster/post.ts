@@ -13,6 +13,7 @@ import type { QueuedArticle } from "../queue/store";
 import { createAuthenticatedContext, reauthenticateWithCredentials, SessionRecoveryError } from "./auth";
 import { fillArticle, saveDraft } from "./fill";
 import { assertActiveSession, SessionExpiredError } from "./session-guard";
+import { publicErrorText } from "../retention/ledger";
 
 async function captureFailure(page: Page | null, dataDir: string, entry: QueuedArticle, reason: string): Promise<string | null> {
   if (!page) return null;
@@ -138,6 +139,71 @@ export async function runPost(config: AppConfig = loadConfig()): Promise<number>
     } finally {
       await lock.release();
     }
+  }
+}
+
+export async function postPreparedArticle(
+  config: AppConfig,
+  prepared: {
+    id: string;
+    article: QueuedArticle["article"];
+    imagePath: string;
+    meta: QueuedArticle["meta"];
+  },
+): Promise<{ exitCode: number; draftUrl: string | null; errorText: string | null }> {
+  const entry: QueuedArticle = {
+    version: "1",
+    id: prepared.id,
+    receivedAt: new Date().toISOString(),
+    article: prepared.article,
+    image: {
+      r2Key: "local",
+      url: "https://example.invalid/local-flux-eyecatch.jpg",
+      width: 1024,
+      height: 576,
+      bytes: 1,
+      localPath: prepared.imagePath,
+    },
+    meta: prepared.meta,
+  };
+  let browser: Browser | null = null;
+  let page: Page | null = null;
+  let reauthenticated = false;
+  try {
+    const authenticated = await createAuthenticatedContext(config);
+    browser = authenticated.browser;
+    reauthenticated = authenticated.reauthenticated ?? false;
+    let context: BrowserContext = authenticated.context;
+    while (true) {
+      try {
+        page = await context.newPage();
+        const draftUrl = await attemptPost(page, entry, config.dataDir);
+        await notify(config.notifyWebhookUrl, {
+          code: "POST_DRAFT_SAVED",
+          level: "info",
+          articleId: entry.id,
+          reason: "Draft saved",
+          draftUrl,
+          nextAction: "Review the draft in note.com.",
+        });
+        return { exitCode: 0, draftUrl, errorText: null };
+      } catch (error) {
+        if (!(error instanceof SessionExpiredError) || reauthenticated || !config.autoRelogin) throw error;
+        reauthenticated = true;
+        await captureFailure(page, config.dataDir, entry, "SESSION_EXPIRED").catch(() => null);
+        await context.close().catch(() => {});
+        context = await reauthenticateWithCredentials(authenticated.browser, config);
+      }
+    }
+  } catch (error) {
+    const sessionStopped = error instanceof SessionExpiredError || error instanceof SessionRecoveryError;
+    const reason = sessionStopped ? "SESSION_EXPIRED" : "POST_FAILED";
+    await captureFailure(page, config.dataDir, entry, reason).catch(() => null);
+    const errorText = publicErrorText(error);
+    console.error(errorText);
+    return { exitCode: sessionStopped ? 3 : 1, draftUrl: null, errorText };
+  } finally {
+    await closeBrowser(browser);
   }
 }
 
