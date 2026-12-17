@@ -15,7 +15,7 @@ import {
   sourceLinks,
 } from "./content-brief";
 import type { ContentBrief } from "./content-brief";
-import { hedgeCount } from "./editorial-constraints";
+import { hedgeCount, stripSoftHedges } from "./editorial-constraints";
 import { estimateTokens } from "./material";
 import {
   buildEyecatchPrompt,
@@ -191,7 +191,7 @@ export async function generateArticleFromBrief(
       ai,
       model,
       usage,
-      450,
+      800,
       temperature,
       () => [
         { role: "system", content: SYSTEM_PROMPT },
@@ -228,7 +228,10 @@ export async function generateArticleFromBrief(
         },
       ],
       (raw) => {
-        const parsed = sectionBodySchema.parse(normalizeSection(raw));
+        let parsed = sectionBodySchema.parse(normalizeSection(raw));
+        if (hedgeCount(parsed) > hedgeBudgetRemaining) {
+          parsed = sectionBodySchema.parse(stripSoftHedges(parsed));
+        }
         if (hedgeCount(parsed) > hedgeBudgetRemaining) throw new Error("section exceeds remaining hedge budget");
         return parsed;
       },

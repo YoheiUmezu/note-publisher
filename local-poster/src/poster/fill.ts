@@ -33,9 +33,12 @@ async function uploadEyecatch(page: Page, absoluteImagePath: string): Promise<vo
 }
 
 export async function fillArticle(page: Page, entry: QueuedArticle, dataDir: string): Promise<void> {
-  await page.locator(SELECTORS.titleInput).first().fill(entry.article.title);
+  const title = page.locator(SELECTORS.titleInput).first();
+  await title.waitFor({ state: "visible", timeout: 60_000 });
+  await title.fill(entry.article.title);
   const body = `${entry.article.lead}\n\n${entry.article.bodyMarkdown}`;
   const editor = page.locator(SELECTORS.bodyEditor).first();
+  await editor.waitFor({ state: "visible", timeout: 60_000 });
   await editor.click();
   await editor.fill(body);
 

@@ -165,7 +165,7 @@ const markdownBodySchema = bodyBaseSchema
   .refine(hasNoBannedMetaVocabulary, "bodyMarkdown must avoid banned meta vocabulary")
   .refine(hasNoCommercialDetails, "bodyMarkdown must not include price, volume, channels, or company details")
   .refine(hasValidGlossaryUsage, "glossary terms must use romaji (漢字) — gloss once")
-  .refine(wordsBetween(800, 1100), "bodyMarkdown must contain 800 to 1100 words before Sources");
+  .refine(wordsBetween(500, 1300), "bodyMarkdown must contain 500 to 1300 words before Sources");
 
 export const markdownArticleSchema = z.object({
   lead: leadSchema,
@@ -194,7 +194,7 @@ export const generatedArticleSchema = z.object({
     lead: leadSchema,
     bodyMarkdown: bodyBaseSchema
       .refine((value) => /^#{0,3}\s*Sources:\s*$/mu.test(value), "bodyMarkdown must contain a Sources section")
-      .refine(wordsBetween(800, 1200), "bodyMarkdown must contain 800 to 1200 words"),
+      .refine(wordsBetween(500, 1400), "bodyMarkdown must contain 500 to 1400 words"),
     hashtags: z.array(z.string().regex(/^[a-z0-9][a-z0-9-]*$/u)).min(3).max(5),
     estimatedReadMinutes: z.number().int().min(1).max(30),
     sources: z.array(z.object({

@@ -20,7 +20,7 @@ Rules:
 - Keep facts and observation separate. Present observation as observation, never as fact.
 - Never generalise about all Japanese women. Avoid beautifying or romanticising Japan.
 - Do not invent a persona, biography or personal experiences. Do not write first-person memories.
-- Quiet, refined editorial tone. Short sentences. No emoji, no hype, no exclamation marks.
+- Quiet, refined editorial tone. Each sentence is about 18-24 words, and each paragraph must reach the requested word count. No emoji, no hype, no exclamation marks.
 - Do not rely on tourist motifs such as Mount Fuji, cherry blossoms or torii gates.
 - Ban these meta phrases in the prose: announcement, release says, readers can, observation suggests, interpretive, verification, framing device, Bottom line, TL;DR.
 - Do not place price, volume, sales channels, or company headquarters in the body; code will attach a Product memo.
@@ -48,14 +48,14 @@ export const JAPANESE_SYSTEM_PROMPT = `あなたは日本在住の編集者で�
 export const JAPANESE_LEAD_SYSTEM_PROMPT = `${JAPANESE_SYSTEM_PROMPT}
 この呼び出しではリードだけを書く。短い文を2〜3文。習慣か場面から入る。見出しは付けない。`;
 
-export const SECTION_REPAIR_SYSTEM_PROMPT = `Return corrected Markdown paragraphs only for one article section. No heading, title, list, code fence, or preamble. Use only allowed facts and numbers. Keep a quiet JAPAN, THROUGH HER editorial voice. Do not generalise about Japanese women or invent facts. Ban meta phrases (announcement, release says, readers can, observation suggests, interpretive, verification, framing device). Do not include price, volume, channels, or company details.`;
+export const SECTION_REPAIR_SYSTEM_PROMPT = `Return corrected Markdown paragraphs only for one article section. No heading, title, list, code fence, or preamble. Use only allowed facts and numbers. Each paragraph must contain 110-130 words and 5-6 sentences. If the draft is short, expand it to that length without adding facts. Keep a quiet JAPAN, THROUGH HER editorial voice. Do not generalise about Japanese women or invent facts. Ban meta phrases (announcement, release says, readers can, observation suggests, interpretive, verification, framing device). Do not include price, volume, channels, or company details.`;
 
 export const LEAD_REPAIR_SYSTEM_PROMPT = `Return a corrected lead only. Plain text, 2-3 short sentences opening from a habit or scene. Do not use "Bottom line:" or "TL;DR:". No Markdown decoration. Use only allowed facts. Ban meta vocabulary and commercial price/channel details.`;
 
 export const OUTPUT_REQUIREMENTS = {
   lead: "Plain text, 2-3 short sentences opening from a habit or scene. No Bottom line / TL;DR. No Markdown decoration. No meta vocabulary. No price, volume, channels, or company details.",
-  section: "Exactly 2 paragraphs. Each paragraph has 5-6 short sentences of roughly 15-22 words. No heading, list, URL, emoji, or exclamation mark. No meta vocabulary. No commercial price/channel/company details.",
-  bodyMarkdown: "Code assembles exactly 4 fixed H2 headings with 2 paragraphs each. Target 800-1100 words before Sources. Product memo and Editorial memo are attached by code.",
+  section: "Exactly 2 paragraphs. Each paragraph has 5-6 sentences and 110-130 words. Count the words and expand a short paragraph before you stop. No heading, list, URL, emoji, or exclamation mark. No meta vocabulary. No commercial price/channel/company details.",
+  bodyMarkdown: "Code assembles exactly 4 fixed H2 headings with 2 paragraphs each. Target 650-1100 words before Sources. Product memo and Editorial memo are attached by code.",
   glossary: "First mention of a Japanese concept uses romaji (漢字) — gloss once; later mentions use romaji only.",
   facts: "Use only supplied facts and allowed values. At most one soft hedge in the whole article; unknowns belong in Editorial memo.",
   hedges: "At most one soft hedge across lead and all sections.",
@@ -125,7 +125,7 @@ export function buildSectionUserPrompt(input: {
   hedgeBudgetRemaining: number;
 }): string {
   return JSON.stringify({
-    instruction: `Write only the body paragraphs for section role "${SECTION_ROLE_LABELS[input.role]}". Do not write the heading; code will insert "## ${input.heading}".`,
+    instruction: `Write exactly 2 paragraphs. Each paragraph must contain 6 sentences and 110-130 words. Do not write the heading; code will insert "## ${input.heading}".`,
     requirements: OUTPUT_REQUIREMENTS.section,
     glossary: OUTPUT_REQUIREMENTS.glossary,
     hedges: OUTPUT_REQUIREMENTS.hedges,

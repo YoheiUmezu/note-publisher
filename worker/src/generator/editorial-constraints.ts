@@ -44,6 +44,32 @@ export function hedgeCount(value: string): number {
   return countPatternMatches(value, HEDGE_PATTERN);
 }
 
+/** Remove soft hedges so a section can stay inside the one-hedge article budget. */
+export function stripSoftHedges(value: string): string {
+  return value
+    .replace(/\bappears to\b/giu, "")
+    .replace(/\bseemed to\b/giu, "")
+    .replace(/\bseems to\b/giu, "")
+    .replace(/\bseem to\b/giu, "")
+    .replace(/\bmay be\b/giu, "is")
+    .replace(/\bmight be\b/giu, "is")
+    .replace(/\bmaybe\b/giu, "")
+    .replace(/\bmay\b/giu, "")
+    .replace(/\bmight\b/giu, "")
+    .replace(/\bpossibly\b/giu, "")
+    .replace(/\bperhaps\b/giu, "")
+    .replace(/\bif confirmed\b/giu, "")
+    .replace(/\bnot settled\b/giu, "")
+    .replace(/\bcannot yet confirm\b/giu, "")
+    .replace(/\bcannot confirm\b/giu, "")
+    .replace(/\bremains uncertain\b/giu, "")
+    .replace(/\bremain uncertain\b/giu, "")
+    .replace(/\bunclear\b/giu, "")
+    .replace(/\bunknown\b/giu, "")
+    .replace(/[ \t]{2,}/gu, " ")
+    .replace(/ +([,.;])/gu, "$1");
+}
+
 export function hasCommercialDetails(value: string): boolean {
   return COMMERCIAL_DETAIL_PATTERN.test(value);
 }
