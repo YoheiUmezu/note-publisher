@@ -14,7 +14,11 @@ export async function runDailyDraft(now = new Date()): Promise<number> {
     const category = categoryForTokyoDate(now);
     const brief = await generateDailyBrief(ai, config.llmModel, category);
     const result = await createDraft(config, brief, ai, () => now, undefined, dailyIdentitySalt(now));
-    if (result.status !== "duplicate" && result.imageAttempts < 1) {
+    if (result.status === "generation_failed") {
+      console.error("Draft generation failed");
+      return result.exitCode;
+    }
+    if (result.status !== "duplicate" && result.status !== "dry_run" && result.imageAttempts < 1) {
       console.error("Eyecatch was not created");
       return 1;
     }

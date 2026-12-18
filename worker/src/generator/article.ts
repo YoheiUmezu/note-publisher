@@ -67,13 +67,22 @@ function clampTemperature(value: number | undefined): number {
   return Math.min(0.4, Math.max(0.3, value));
 }
 
-function responseText(response: unknown): string {
+export function workersAiResponseText(response: unknown): string {
   if (typeof response === "string") return response;
-  if (typeof response === "object" && response !== null && "response" in response) {
-    const value = response.response;
-    return typeof value === "string" ? value : String(value ?? "");
+  if (typeof response !== "object" || response === null) return "";
+  const record = response as Record<string, unknown>;
+  const choices = record.choices;
+  if (Array.isArray(choices)) {
+    const first = choices[0];
+    if (typeof first === "object" && first !== null) {
+      const message = (first as Record<string, unknown>).message;
+      if (typeof message === "object" && message !== null) {
+        const content = (message as Record<string, unknown>).content;
+        if (typeof content === "string" && content.trim()) return content;
+      }
+    }
   }
-  return "";
+  return typeof record.response === "string" ? record.response : "";
 }
 
 function numberField(value: Record<string, unknown>, keys: string[]): number | null {
@@ -242,7 +251,7 @@ async function runModel(
 ): Promise<string> {
   const options = requestOptions(messages, maxTokens, temperature);
   const response = await ai.run(model, options);
-  const raw = responseText(response);
+  const raw = workersAiResponseText(response);
   const measured = measuredUsage(response);
   usage.inputTokens += measured?.inputTokens ?? estimateTokens(JSON.stringify(messages));
   usage.outputTokens += measured?.outputTokens ?? estimateTokens(raw);

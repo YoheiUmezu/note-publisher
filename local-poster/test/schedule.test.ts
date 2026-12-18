@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { hashBriefIdentity } from "../src/retention/ledger";
-import { jsonObjectFromModel } from "../src/draft/daily-brief";
+import { briefValueFromModel, jsonObjectFromModel } from "../src/draft/daily-brief";
 import { categoryForTokyoDate, dailyIdentitySalt, tokyoDateKey } from "../src/draft/schedule";
 
 describe("Tokyo morning schedule", () => {
@@ -20,5 +20,17 @@ describe("Tokyo morning schedule", () => {
 
   it("reads a JSON object from a fenced model response", () => {
     expect(jsonObjectFromModel("```json\n{\"category\":\"01\"}\n```")).toEqual({ category: "01" });
+  });
+
+  it("skips prose and uses the first JSON object that parses", () => {
+    expect(jsonObjectFromModel("Note:\n{\nnot json\n{\"category\":\"04\"}")).toEqual({ category: "04" });
+  });
+
+  it("uses a brief nested under shape when the model echoes the instruction", () => {
+    const raw = JSON.stringify({
+      category: "04",
+      shape: { category: "04", theme: "Morning markets", facts: [] },
+    });
+    expect(briefValueFromModel(raw)).toMatchObject({ theme: "Morning markets" });
   });
 });

@@ -9,6 +9,7 @@ import {
   DEFAULT_TEMPERATURE,
   extractMarkdownArticle,
   generateArticle,
+  workersAiResponseText,
 } from "../src/generator/article";
 import { buildEditorialBrief, selectCategory } from "../src/generator/brief";
 import { compressTopic } from "../src/generator/material";
@@ -195,6 +196,14 @@ describe("Markdown article generation", () => {
     expect(completed.article.bodyMarkdown).toContain("## Product memo");
     expect(completed.article.bodyMarkdown).toContain("## Editorial memo");
     expect(completed.article.bodyMarkdown).toContain("## Sources:");
+  });
+
+  it("reads chat content when the response field is not the article text", () => {
+    expect(workersAiResponseText({
+      response: { category: "04" },
+      choices: [{ message: { content: "{\"category\":\"04\"}" } }],
+    })).toBe("{\"category\":\"04\"}");
+    expect(workersAiResponseText({ response: "lead text" })).toBe("lead text");
   });
 
   it("rejects standalone product announcements without habit or culture facts", async () => {

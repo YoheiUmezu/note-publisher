@@ -76,6 +76,16 @@ function japaneseSentences(value: string): string[] {
   return value.split("。").map((sentence) => sentence.trim()).filter(Boolean);
 }
 
+function arrangeJapaneseSection(text: string): string {
+  const paragraphs = text.split(/\n\s*\n/u).map((paragraph) => paragraph.trim()).filter(Boolean);
+  if (paragraphs.length === 2) return paragraphs.join("\n\n");
+  const sentences = japaneseSentences(text);
+  if (sentences.length < 8 || sentences.length > 14) return text;
+  const midpoint = Math.ceil(sentences.length / 2);
+  const pack = (items: string[]) => items.map((sentence) => `${sentence}。`).join("");
+  return `${pack(sentences.slice(0, midpoint))}\n\n${pack(sentences.slice(midpoint))}`;
+}
+
 export function assertJapaneseProse(value: string, kind: "lead" | "section"): string {
   const text = kind === "lead" ? normalizeLead(value) : normalizeSection(value);
   if (/[!！]/u.test(text) || /[\u{1F300}-\u{1FAFF}]/u.test(text)) {
@@ -92,7 +102,8 @@ export function assertJapaneseProse(value: string, kind: "lead" | "section"): st
     return text;
   }
   if (/^#/mu.test(text)) throw new Error("japanese section must not include a heading");
-  const paragraphs = text.split(/\n\s*\n/u).map((paragraph) => paragraph.trim()).filter(Boolean);
+  const arranged = arrangeJapaneseSection(text);
+  const paragraphs = arranged.split(/\n\s*\n/u).map((paragraph) => paragraph.trim()).filter(Boolean);
   if (paragraphs.length !== 2) throw new Error("japanese section must contain exactly 2 paragraphs");
   if (paragraphs.some((paragraph) => {
     const count = japaneseSentences(paragraph).length;
@@ -100,7 +111,7 @@ export function assertJapaneseProse(value: string, kind: "lead" | "section"): st
   })) {
     throw new Error("each japanese paragraph should have about 5-6 sentences");
   }
-  return text;
+  return arranged;
 }
 
 export interface BriefGenerationResult {
@@ -354,7 +365,7 @@ export async function generateArticleFromBrief(
         {
           role: "user",
           content: JSON.stringify({
-            instruction: "このセクションを自然な日本語に編集し直す。逐語訳はしない。見出しは付けない。",
+            instruction: "このセクションを自然な日本語に編集し直す。逐語訳はしない。見出しは付けない。段落はちょうど2つ。各段落は「。」で終わる文を5〜6個にする。",
             englishSection,
             facts: section.facts,
             observations: section.observations,
@@ -368,7 +379,7 @@ export async function generateArticleFromBrief(
         {
           role: "user",
           content: JSON.stringify({
-            instruction: "このセクションだけを自然な日本語に編集し直す。逐語訳はしない。",
+            instruction: "このセクションだけを自然な日本語に編集し直す。逐語訳はしない。段落はちょうど2つ。各段落は「。」で終わる文を5〜6個にする。",
             invalidSection: normalizeSection(raw).slice(0, 6_000),
             validationError: reason,
             facts: section.facts,

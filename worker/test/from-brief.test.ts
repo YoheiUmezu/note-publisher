@@ -79,6 +79,13 @@ describe("editorial brief generation", () => {
     expect(() => assertJapaneseProse("私は子供のころ、湯を分け合った。部屋は静かに残る。", "lead")).toThrow(/anecdote/u);
   });
 
+  it("splits one Japanese block into two paragraphs when the sentences are already there", () => {
+    const sentence = "部屋は静かに残る。";
+    const block = Array.from({ length: 10 }, () => sentence).join("");
+    const arranged = assertJapaneseProse(block, "section");
+    expect(arranged.split(/\n\s*\n/u)).toHaveLength(2);
+  });
+
   it("builds the eyecatch from the visual template and sceneKey only", () => {
     const prompt = buildEyecatchPrompt(brief.sceneKey);
     expect(prompt.startsWith("Quiet editorial photograph")).toBe(true);
