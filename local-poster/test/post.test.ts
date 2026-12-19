@@ -51,6 +51,9 @@ beforeEach(async () => {
     cloudflareApiToken: "",
     llmModel: "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
     imageModel: "@cf/black-forest-labs/flux-1-schnell",
+    ttsModel: "@cf/deepgram/aura-2-en",
+    ttsSpeaker: "athena",
+    audioOutputDir: "/tmp/audio",
   };
   await saveDownloadedImage(dataDir, articleId, jpegBytes);
   await enqueueArticle(dataDir, articleId, validPayload);

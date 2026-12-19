@@ -28,6 +28,7 @@ export async function runDailyDraft(now = new Date()): Promise<number> {
       title: result.title,
       draftUrl: result.draftUrl,
       imageAttempts: result.imageAttempts,
+      audioPath: result.audioPath ?? null,
       category,
     }));
     return result.exitCode;

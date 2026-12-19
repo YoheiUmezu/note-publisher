@@ -7,12 +7,14 @@ import { generateArticleFromBrief } from "../../../worker/src/generator/from-bri
 import type { ContentBrief } from "../../../worker/src/generator/content-brief";
 import type { AiRunner } from "../../../worker/src/types";
 import { generateFluxEyecatch } from "../ai/eyecatch";
+import { synthesizeArticleAudio } from "../ai/tts";
 import type { AppConfig } from "../config";
 import { postPreparedArticle } from "../poster/post";
 import {
   appendLedger,
   findSavedDraftByHash,
   hashBriefIdentity,
+  publicErrorText,
   pruneDiagnostics,
   pruneLedger,
   writeFailureNote,
@@ -27,12 +29,14 @@ export interface DraftResult {
   exitCode: number;
   status: "dry_run" | "draft_saved" | "post_failed" | "generation_failed" | "duplicate";
   imageAttempts: number;
+  audioPath?: string | null;
 }
 
 interface DraftDependencies {
   generateFromBrief: typeof generateArticleFromBrief;
   generateEyecatch: typeof generateFluxEyecatch;
   post: typeof postPreparedArticle;
+  synthesizeAudio?: typeof synthesizeArticleAudio;
   tempDir: string;
 }
 
@@ -40,6 +44,7 @@ const defaultDependencies: DraftDependencies = {
   generateFromBrief: generateArticleFromBrief,
   generateEyecatch: generateFluxEyecatch,
   post: postPreparedArticle,
+  synthesizeAudio: synthesizeArticleAudio,
   tempDir: tmpdir(),
 };
 
@@ -87,6 +92,21 @@ export async function createDraft(
       return { id, title, draftUrl: null, exitCode: 0, status: "dry_run", imageAttempts };
     }
 
+    let audioPath: string | null = null;
+    try {
+      const synthesize = dependencies.synthesizeAudio ?? synthesizeArticleAudio;
+      audioPath = await synthesize(ai, {
+        model: config.ttsModel,
+        speaker: config.ttsSpeaker,
+        outputDir: config.audioOutputDir,
+        article: generated.article.article,
+        id,
+        now: now(),
+      });
+    } catch (error) {
+      console.warn(`Audio generation skipped: ${publicErrorText(error)}`);
+    }
+
     imagePath = await writeTempImage(eyecatch.image.bytes, dependencies.tempDir);
     const posted = await dependencies.post(config, {
       id,
@@ -112,6 +132,7 @@ export async function createDraft(
       exitCode: posted.exitCode,
       status,
       imageAttempts,
+      audioPath,
     };
   } catch (error) {
     await appendLedger(config.dataDir, {
