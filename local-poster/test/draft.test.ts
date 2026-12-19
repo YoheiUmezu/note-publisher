@@ -47,6 +47,9 @@ function config(dataDir: string, dryRun = false): AppConfig {
     cloudflareApiToken: "token",
     llmModel: "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
     imageModel: "@cf/black-forest-labs/flux-1-schnell",
+    ttsModel: "@cf/deepgram/aura-2-en",
+    ttsSpeaker: "athena",
+    audioOutputDir: join(dataDir, "audio"),
   };
 }
 
@@ -195,6 +198,57 @@ describe("local draft", () => {
     expect(stored).toContain("post_failed");
     expect(stored).not.toContain("https://example.com/a");
   });
+
+  for (const failing of [false, true]) {
+    it(`${failing ? "still saves the draft when TTS fails" : "reports the saved audio path"}`, async () => {
+      const dataDir = join(process.cwd(), ".test-tmp", randomUUID());
+      const tempDir = join(process.cwd(), ".test-tmp", randomUUID());
+      directories.push(dataDir, tempDir);
+      await mkdir(tempDir, { recursive: true });
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      const post = vi.fn(async () => ({ exitCode: 0, draftUrl: "https://editor.note.com/notes/naudio/edit/", errorText: null }));
+      const result = await createDraft(config(dataDir), brief, { run: async () => ({}) }, () => new Date("2026-12-17T00:00:00.000Z"), {
+        tempDir,
+        generateFromBrief: async (_ai, _model, _brief, articleId, generatedAt) => ({
+          article: {
+            version: "1",
+            id: articleId,
+            generatedAt,
+            article: validPayload.article,
+            imagePrompt: buildEyecatchPrompt(brief.sceneKey),
+            meta: validPayload.meta,
+          },
+          noteBodyMarkdown: "body",
+          metrics: {
+            inputTokens: 1, outputTokens: 1, source: "measured", llmAttempts: 1, regenerationCount: 0, regenerationReasons: [],
+            compression: { beforeChars: 1, afterChars: 1, beforeTokensEstimated: 1, afterTokensEstimated: 1 },
+          },
+        }),
+        generateEyecatch: async () => ({ image: { bytes: jpegBytes, width: 1024, height: 576 }, attempts: 1 }),
+        synthesizeAudio: async (_ai, options) => {
+          if (failing) throw new Error("Bearer secret-token tts exploded");
+          expect(options.speaker).toBe("athena");
+          const path = join(options.outputDir, "2026-12-17_test.mp3");
+          await mkdir(options.outputDir, { recursive: true });
+          await writeFile(path, Buffer.from([1]));
+          return path;
+        },
+        post,
+      });
+      expect(post).toHaveBeenCalledTimes(1);
+      expect(result.status).toBe("draft_saved");
+      expect(result.exitCode).toBe(0);
+      if (failing) {
+        expect(result.audioPath).toBeNull();
+        expect(warn).toHaveBeenCalled();
+        expect(warn.mock.calls.join("\n")).not.toContain("secret-token");
+      } else {
+        expect(result.audioPath).toBe(join(dataDir, "audio", "2026-12-17_test.mp3"));
+        expect(await readdir(join(dataDir, "audio"))).toEqual(["2026-12-17_test.mp3"]);
+      }
+      warn.mockRestore();
+    });
+  }
 
   it("does not generate again when the ledger already has a saved draft", async () => {
     const dataDir = join(process.cwd(), ".test-tmp", randomUUID());
