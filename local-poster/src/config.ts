@@ -1,4 +1,4 @@
-import { resolve } from "node:path";
+import { join, resolve } from "node:path";
 import { z } from "zod";
 
 const configSchema = z.object({
@@ -19,16 +19,21 @@ const configSchema = z.object({
   CLOUDFLARE_API_TOKEN: z.string().default(""),
   LLM_MODEL: z.string().min(1).default("@cf/meta/llama-3.3-70b-instruct-fp8-fast"),
   IMAGE_MODEL: z.string().min(1).default("@cf/black-forest-labs/flux-1-schnell"),
+  TTS_MODEL: z.string().min(1).default("@cf/deepgram/aura-2-en"),
+  TTS_SPEAKER: z.string().min(1).default("athena"),
+  AUDIO_OUTPUT_DIR: z.string().default(""),
 });
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env) {
   const parsed = configSchema.parse(env);
+  const dataDir = resolve(parsed.DATA_DIR);
+  const audioDir = parsed.AUDIO_OUTPUT_DIR.trim();
   return {
     host: parsed.HOST,
     port: parsed.PORT,
     webhookSharedSecret: parsed.WEBHOOK_SHARED_SECRET,
     notifyWebhookUrl: parsed.NOTIFY_WEBHOOK_URL,
-    dataDir: resolve(parsed.DATA_DIR),
+    dataDir,
     headless: parsed.HEADLESS,
     dryRun: parsed.DRY_RUN,
     autoRelogin: parsed.NOTE_AUTO_RELOGIN,
@@ -41,6 +46,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env) {
     cloudflareApiToken: parsed.CLOUDFLARE_API_TOKEN,
     llmModel: parsed.LLM_MODEL,
     imageModel: parsed.IMAGE_MODEL,
+    ttsModel: parsed.TTS_MODEL,
+    ttsSpeaker: parsed.TTS_SPEAKER,
+    audioOutputDir: audioDir ? resolve(audioDir) : join(dataDir, "audio"),
   };
 }
 

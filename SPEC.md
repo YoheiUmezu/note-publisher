@@ -72,7 +72,7 @@
 
 > ※設計判断: Webhook 受信処理の中で Playwright を起動すると、Worker のフェッチタイムアウト（`fetch` に明示 timeout なしでも Tunnel 経由の長時間接続は不安定）とブラウザ障害が混ざるため、**受信と投稿は分離**する。ローカルは `launchd`（macOS）で毎時 0 分に `npm run post` を起動し、キューが空なら即終了（0 秒で return）する運用とする。
 >
-> Cron を使わず 1 本だけ作る場合は `local-poster` で `npm run draft -- topic.json`。本文は Worker と同じ `generateArticle`（セクション分割、temperature 0.35、リード 150、セクション 450、タイトル 80）で、アイキャッチは毎回 Workers AI の FLUX Schnell と固定 `EYECATCH_IMAGE_PROMPT` で新規生成する。FLUX は画像バイトが返るまで最大 2 回（失敗時の再試行 1 回）で、成功後や Playwright の再試行では再生成しない。画像は OS の一時ディレクトリにだけ置き、成功・失敗のどちらでも終了時に削除する。`topic.json` もコマンド終了時に削除する。`data/` に残るのは `auth.json` と `ledger.jsonl`（元 URL の sha256、draftUrl、日時、status。30 日で削除）だけである。失敗ログとスクリーンショットは 7 日以内かつ最新 3 件まで。過去の `data/articles`、`data/images`、`data/manual` は draft 開始時に削除し、受領から台帳へ移せるのは URL ハッシュと draftUrl と日時と status だけである。公開操作は作らない。
+> Cron を使わず 1 本だけ作る場合は `local-poster` で `npm run draft -- brief.json`。入力はニュース記事ではなく編集ブリーフ（`category` が `"01"` `"02"` `"03"` `"04"`、`theme`、`angle`、出典付き `facts` 最低 3 件、`observations`、`term`、任意の `seaAngle`、`sceneKey`）である。英語はリードと 4 セクションを分割生成し、見出しは `The habit itself` / `What it quietly protects` / `The logic beneath it` / `Living with it` をコードが付ける。システムプロンプトは `SYSTEM_PROMPT` の蒸留版をそのまま使う。日本語版は英語の逐語訳ではなく、同じ事実と観察から別生成で編集し直す。アイキャッチは毎回 Workers AI の FLUX Schnell で、固定の視覚テンプレートに `sceneKey` のシーンだけを足して新規生成する。タイトルも本文も画像プロンプトに入れない。FLUX は画像バイトが返るまで最大 2 回（失敗時の再試行 1 回）で、成功後や Playwright の再試行では再生成しない。画像と `brief.json` は成功・失敗のどちらでも終了時に削除する。`data/` に残るのは `auth.json` と `ledger.jsonl`（出典 URL を並べた文字列の sha256、draftUrl、日時、status。30 日で削除）だけである。失敗ログとスクリーンショットは 7 日以内かつ最新 3 件まで。本文・ブリーフ・プロンプト全文はログに残さない。絵文字、感嘆符、煽り、一般化、架空の体験談、観光モチーフはコードでも検証する。公開操作は作らない。
 
 ---
 
@@ -233,7 +233,7 @@ NEWS_SOURCES_JSON = '[{"name":"prtimes","url":"https://prtimes.jp/index.rdf"},{"
 - 事実と考察を区別し、日本人女性の一般化・日本の美化・架空の人物や体験談を禁止する
 - 絵文字・派手な装飾・煽り・感嘆符、富士山・桜・鳥居などの観光パンフレット的な定型表現を避ける
 - 日本の概念は初出時に `romaji (漢字) — gloss` 形式で一度だけ説明し、以降はローマ字のみ。コードでも検証する
-- 英語記事のみ生成し、日本語版や過去記事全文は出力しない
+- Cron の収集記事は英語のみ生成し、過去記事全文は出力しない。手元の `npm run draft` は英語を主原稿とし、同じ事実と観察から日本語版を別生成で編集し直して下書き本文の後半に付ける。逐語訳はしない
 - 本文で announcement / release says / readers can / observation suggests / interpretive / verification / framing device などのメタ語彙を禁止する
 - 価格・容量・販売チャネル・会社情報は本文に散らさず、コードが付与する `## Product memo` に寄せる。不明点・留保は `## Editorial memo` へ回し、記事全体のソフトな留保は最大 1 回
 - リードは Bottom line / TL;DR を使わず、習慣や場面から入る
@@ -280,7 +280,7 @@ NEWS_SOURCES_JSON = '[{"name":"prtimes","url":"https://prtimes.jp/index.rdf"},{"
 
 ### 3.6 画像生成とローカルへの受け渡し
 
-- **固定プロンプト**: `EYECATCH_IMAGE_PROMPT` を全記事で使用し、記事生成 LLM には画像プロンプトを出力させない。日本の朝のスキンケア、女性の手、陶器の水盤、木のトレイ、象牙色の布、無地の frosted glass、和紙、自然光、左側の余白、ivory/washi beige/ink black、細い deep bordeaux のシルクコードを指定する。顔・文字・ロゴ・ラベル・富士山・桜・鳥居・ネオン・観光地は禁止する
+- **固定プロンプト**: Cron 経路は `EYECATCH_IMAGE_PROMPT` を全記事で使用し、記事生成 LLM には画像プロンプトを出力させない。手元の `npm run draft` は `EYECATCH_VISUAL_TEMPLATE` に `sceneKey` のシーンだけを足す。どちらもタイトルと本文は入れない。女性の手、自然光、左側の余白、ivory/washi beige/ink black、細い deep bordeaux のシルクコードを指定する。顔・文字・ロゴ・ラベル・富士山・桜・鳥居・ネオン・観光地は禁止する
 - **生成**: `AI.run(IMAGE_MODEL, { prompt: imagePrompt, steps: 4 })` → Base64 画像。FLUX Schnell には `width`・`height` を渡さない。生成成功は 1 記事 1 回。FLUX 呼出失敗・画像未取得の場合だけ 1 回再試行（合計最大 2 回）し、変換失敗・Webhook 再送・受信再試行・Playwright 失敗では再生成しない
 - **変換・圧縮**: Workers 対応 WASM 画像処理で目標アスペクト比へ中央 crop してから 1024×576 へリサイズし、JPEG q80 へ変換（正方形画像の引き伸ばしを防ぐ）。**目標 300KB 以下**。超過時は q70 → 960×540 と段階的に下げる
 - **アップロード**: R2 キー `images/YYYY/MM/DD/<ulid>.jpg`。**バケットは非公開**とし、署名付き URL（`r2.createPresignedUrl`、**TTL 3600 秒**）を発行してペイロードに含める

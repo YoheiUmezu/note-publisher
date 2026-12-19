@@ -3,39 +3,45 @@ import type { Page } from "playwright";
 import type { QueuedArticle } from "../queue/store";
 import { SELECTORS } from "./selectors";
 
-async function uploadEyecatch(page: Page, absoluteImagePath: string): Promise<void> {
+export async function uploadEyecatch(page: Page, absoluteImagePath: string): Promise<void> {
   const addButton = page.locator(SELECTORS.imageAddButton).first();
   await addButton.waitFor({ state: "visible", timeout: 30_000 });
   await addButton.click();
   const menuItem = page.locator(SELECTORS.imageUploadMenuItem).first();
   await menuItem.waitFor({ state: "visible", timeout: 15_000 });
+
+  const uploaded = page.waitForResponse((response) =>
+    response.request().method() === "POST"
+    && response.ok()
+    && SELECTORS.eyecatchUploadResponse.test(response.url()),
+  { timeout: 60_000 });
+
+  const chooser = page.waitForEvent("filechooser", { timeout: 10_000 });
   await menuItem.click();
-  const fileInput = page.locator(SELECTORS.imageFileInput).first();
-  await fileInput.waitFor({ state: "attached", timeout: 15_000 });
-
-  const uploadedImage = page.locator(SELECTORS.uploadedImage).first()
-    .waitFor({ state: "visible", timeout: 60_000 })
-    .then(() => "image" as const);
-  const uploadResponse = page.waitForResponse((response) =>
-    response.request().method() === "POST" &&
-    response.ok() &&
-    (SELECTORS.imageUploadResponse.test(response.url()) || response.url().includes("note.com")),
-  { timeout: 60_000 }).then(() => "response" as const);
-
-  await fileInput.setInputFiles(absoluteImagePath);
-  await Promise.race([uploadedImage, uploadResponse]);
+  try {
+    await (await chooser).setFiles(absoluteImagePath);
+  } catch {
+    const fileInput = page.locator(SELECTORS.imageFileInput).first();
+    await fileInput.waitFor({ state: "attached", timeout: 15_000 });
+    await fileInput.setInputFiles(absoluteImagePath);
+  }
 
   const cropModal = page.locator(SELECTORS.imageCropModal).first();
-  if (await cropModal.isVisible().catch(() => false)) {
-    await page.locator(SELECTORS.imageCropSaveButton).first().click({ timeout: 15_000 });
+  const cropShown = await cropModal.waitFor({ state: "visible", timeout: 15_000 }).then(() => true).catch(() => false);
+  if (cropShown) {
+    await cropModal.getByRole("button", { name: "保存", exact: true }).click({ timeout: 15_000 });
     await cropModal.waitFor({ state: "hidden", timeout: 30_000 });
   }
+  await uploaded;
 }
 
 export async function fillArticle(page: Page, entry: QueuedArticle, dataDir: string): Promise<void> {
-  await page.locator(SELECTORS.titleInput).first().fill(entry.article.title);
+  const title = page.locator(SELECTORS.titleInput).first();
+  await title.waitFor({ state: "visible", timeout: 60_000 });
+  await title.fill(entry.article.title);
   const body = `${entry.article.lead}\n\n${entry.article.bodyMarkdown}`;
   const editor = page.locator(SELECTORS.bodyEditor).first();
+  await editor.waitFor({ state: "visible", timeout: 60_000 });
   await editor.click();
   await editor.fill(body);
 

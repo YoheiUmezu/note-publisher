@@ -20,3 +20,14 @@ describe("publish safety", () => {
     }))).toBe(true);
   });
 });
+
+describe("tts config", () => {
+  it("defaults to Aura-2 athena and data/audio", () => {
+    const config = loadConfig({ ...environment, DATA_DIR: "/tmp/np-data" });
+    expect(config.ttsModel).toBe("@cf/deepgram/aura-2-en");
+    expect(config.ttsSpeaker).toBe("athena");
+    expect(config.audioOutputDir).toBe("/tmp/np-data/audio");
+    expect(loadConfig({ ...environment, DATA_DIR: "/tmp/np-data", AUDIO_OUTPUT_DIR: "" }).audioOutputDir).toBe("/tmp/np-data/audio");
+    expect(loadConfig({ ...environment, AUDIO_OUTPUT_DIR: "/tmp/voices" }).audioOutputDir).toBe("/tmp/voices");
+  });
+});

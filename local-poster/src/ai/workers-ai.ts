@@ -37,6 +37,11 @@ export function createWorkersAi(
         const bytes = new Uint8Array(await response.arrayBuffer());
         return { image: Buffer.from(bytes).toString("base64") };
       }
+      if (contentType.startsWith("audio/") || contentType.startsWith("application/octet-stream")) {
+        if (!response.ok) throw new Error(`Workers AI ${model} failed: ${response.status}`);
+        const bytes = new Uint8Array(await response.arrayBuffer());
+        return { audio: Buffer.from(bytes).toString("base64") };
+      }
       const payload = await response.json() as WorkersAiPayload;
       if (!response.ok || payload.success === false) {
         const message = payload.errors?.map((error) => error.message).filter(Boolean).join("; ")

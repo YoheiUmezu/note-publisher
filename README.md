@@ -74,6 +74,12 @@ launchctl kickstart gui/$(id -u)/com.note-auto-publisher.post
 
 毎時 0 分に `npm run post` が実行されます。
 
+### 毎朝の下書き
+
+`npm run draft:daily` は、日本時間の日付でカテゴリ 01〜04 を一日ずつ回し、記事と FLUX のアイキャッチを作ってから note の下書きを保存します。公開はしません。同じ日の再実行は、保存済みなら新しい下書きを作りません。
+
+この作業環境の cron は時刻を UTC で読むため、`0 0 * * *`（UTC 0:00、日本時間 9:00）で `scripts/note-daily.sh` を起動します。Cloudflare の認証情報はリポジトリの外（`~/.note-daily.env`）に置き、エディタは仮想ディスプレイ上で `HEADLESS=false` にします。ヘッドレスだと note の編集画面が描画されず、アイキャッチを付けられません。
+
 ## Workers 設定
 
 `worker/wrangler.toml` の KV ID を実際の値へ置き換えます。R2 バケットは非公開のままにします。
@@ -112,13 +118,13 @@ Cron は `0 0 * * *`（UTC、毎日 09:00 JST）です。Phase 3 のローカル
 npm run validate
 ```
 
-手元で 1 本だけ作るときは、`local-poster` で `npm run draft -- topic.json` を使います。本文はお風呂の検証下書きと同じセクション分割プロンプト（`generateArticle`、temperature 0.35、リード 150、セクション 450、タイトル 80）で Workers AI が書きます。アイキャッチは毎回 `@cf/black-forest-labs/flux-1-schnell` に固定の `EYECATCH_IMAGE_PROMPT` を渡して新規生成します。保存済みの JPEG やプレス写真は使いません。FLUX の API が失敗したときだけ 1 回再試行し、画像が返ったあとは再生成しません。Playwright がセッション切れで 1 回再試行するときも、同じ本文と画像を使います。
+手元で 1 本だけ作るときは、`local-poster` で `npm run draft -- brief.json` を使います。入力は編集ブリーフです。英語本文は `SYSTEM_PROMPT` のまま、リードと 4 セクション（The habit itself / What it quietly protects / The logic beneath it / Living with it）を分割生成し、見出しはコードが組み立てます。日本語版は逐語訳ではなく、同じ事実と観察から別の呼び出しで編集し直します。アイキャッチは毎回 `@cf/black-forest-labs/flux-1-schnell` に、固定の視覚テンプレートと `sceneKey` のシーンだけを渡して新規生成します。タイトルと本文は画像プロンプトに入れません。保存済みの JPEG やプレス写真は使いません。FLUX の API が失敗したときだけ 1 回再試行し、画像が返ったあとは再生成しません。Playwright がセッション切れで 1 回再試行するときも、同じ本文と画像を使います。
 
-`topic.json` は `title`、`url`、`source`、`publishedAt`、`description` を持つオブジェクトです。コマンドは終了時にこのファイルを削除します。成功・失敗・dry-run のどれでも残しません。再利用する場合は実行前にコピーを別の場所へ置いてください。`CLOUDFLARE_ACCOUNT_ID` と `CLOUDFLARE_API_TOKEN` が必要です。
+`brief.json` は次のオブジェクトです。`category` は `"01"` `"02"` `"03"` `"04"`。`theme`、`angle`、`facts`（`claim` と `sourceUrl` を 3 件以上）、`observations`、`term`（`romaji`、`kanji`、`gloss`）、任意の `seaAngle`、`sceneKey`。観察は事実の欄に書きません。コマンドは終了時にこのファイルを削除します。成功・失敗・dry-run のどれでも残しません。再利用する場合は実行前にコピーを別の場所へ置いてください。`CLOUDFLARE_ACCOUNT_ID` と `CLOUDFLARE_API_TOKEN` が必要です。
 
-本文と画像はメモリと OS の一時ディレクトリだけで扱い、終了時に削除します。`data/` に残るコンテンツは `auth.json` と `ledger.jsonl` です。台帳の各行は元 URL の sha256、`draftUrl`、日時、`status` だけで、30 日より古い行は自動で消します。同じ URL の下書き保存に成功した記録が台帳にあれば、本文と画像は再生成せずその `draftUrl` を返します。失敗ログとスクリーンショットは 7 日以内の最新 3 件までです。ログに本文、プロンプト全文、秘密情報は出しません。`DRY_RUN=true` でも生成 API は呼びますが、ファイルは残さず note にも保存しません。押すボタンは下書き保存だけです。
+本文、ブリーフ、画像はメモリと OS の一時ディレクトリだけで扱い、終了時に削除します。`data/` に残るコンテンツは `auth.json` と `ledger.jsonl` です。台帳の各行は出典 URL を並べた文字列の sha256、`draftUrl`、日時、`status` だけで、30 日より古い行は自動で消します。同じ出典の組み合わせで下書き保存に成功した記録が台帳にあれば、本文と画像は再生成せずその `draftUrl` を返します。失敗ログとスクリーンショットは 7 日以内の最新 3 件までです。ログに本文、ブリーフ、プロンプト全文、秘密情報は出しません。`DRY_RUN=true` でも生成 API は呼びますが、ファイルは残さず note にも保存しません。押すボタンは下書き保存だけです。Cron の収集経路は従来どおりトピックを受けます。手元の 1 本はブリーフだけです。
 
-`npm run draft` の開始時に、以前の `data/articles`（queue / posted / failed）、`data/images`、`data/manual` を削除します。posted や failed から台帳へ写すのは URL ハッシュ、draftUrl、日時、status だけです。自分で消す場合も `auth.json` と `.env` は残してください。
+`npm run draft` の開始時に、以前の `data/articles`（queue / posted / failed）、`data/images`、`data/manual` を削除します。posted や failed から台帳へ写すのは出典のハッシュ、draftUrl、日時、status だけです。自分で消す場合も `auth.json` と `.env` は残してください。
 
 ```bash
 rm -rf local-poster/data/articles local-poster/data/images local-poster/data/manual

@@ -2,6 +2,9 @@ import { z } from "zod";
 import {
   hasBannedMetaVocabulary,
   hasCommercialDetails,
+  hasFictionalAnecdote,
+  hasGeneralization,
+  hasHypeWording,
   hedgeCount,
 } from "./editorial-constraints";
 
@@ -84,7 +87,16 @@ export function hasValidGlossaryUsage(value: string): boolean {
 function hasNoHypeOrTouristMotifs(value: string): boolean {
   if (/[!！]/u.test(value)) return false;
   if (/[\u{1F300}-\u{1FAFF}]/u.test(value)) return false;
+  if (hasHypeWording(value)) return false;
   return !/\bMount Fuji\b|\bcherry blossoms?\b|\btorii\b/iu.test(value);
+}
+
+function hasNoGeneralization(value: string): boolean {
+  return !hasGeneralization(value);
+}
+
+function hasNoFictionalAnecdote(value: string): boolean {
+  return !hasFictionalAnecdote(value);
 }
 
 function hasNoBannedMetaVocabulary(value: string): boolean {
@@ -114,6 +126,8 @@ export const leadSchema = z.string().min(1)
     return (sentences?.length ?? 0) >= 2 && (sentences?.length ?? 0) <= 3;
   }, "lead must contain 2-3 sentences")
   .refine(hasNoHypeOrTouristMotifs, "lead must avoid hype, emoji, and tourist motifs")
+  .refine(hasNoGeneralization, "lead must not generalise about Japanese women")
+  .refine(hasNoFictionalAnecdote, "lead must not invent a personal anecdote")
   .refine(hasNoBannedMetaVocabulary, "lead must avoid banned meta vocabulary")
   .refine(hasNoCommercialDetails, "lead must not include price, volume, channels, or company details")
   .refine(hasAtMostOneHedge, "lead may include at most one soft hedge");
@@ -134,6 +148,8 @@ export const sectionBodySchema = z.string().min(1)
     });
   }, "each section paragraph should have about 5-6 sentences")
   .refine(hasNoHypeOrTouristMotifs, "section must avoid hype, emoji, and tourist motifs")
+  .refine(hasNoGeneralization, "section must not generalise about Japanese women")
+  .refine(hasNoFictionalAnecdote, "section must not invent a personal anecdote")
   .refine(hasNoBannedMetaVocabulary, "section must avoid banned meta vocabulary")
   .refine(hasNoCommercialDetails, "section must not include price, volume, channels, or company details")
   .refine(hasValidGlossaryUsage, "glossary terms must use romaji (漢字) — gloss once");
@@ -144,10 +160,12 @@ const markdownBodySchema = bodyBaseSchema
   .refine(hasFourSectionsTwoParagraphs, "bodyMarkdown must use 4 sections with exactly 2 paragraphs each")
   .refine(hasNoRepeatedShingles, "bodyMarkdown must not repeat phrases or paragraphs")
   .refine(hasNoHypeOrTouristMotifs, "bodyMarkdown must avoid hype, emoji, and tourist motifs")
+  .refine(hasNoGeneralization, "bodyMarkdown must not generalise about Japanese women")
+  .refine(hasNoFictionalAnecdote, "bodyMarkdown must not invent a personal anecdote")
   .refine(hasNoBannedMetaVocabulary, "bodyMarkdown must avoid banned meta vocabulary")
   .refine(hasNoCommercialDetails, "bodyMarkdown must not include price, volume, channels, or company details")
   .refine(hasValidGlossaryUsage, "glossary terms must use romaji (漢字) — gloss once")
-  .refine(wordsBetween(800, 1100), "bodyMarkdown must contain 800 to 1100 words before Sources");
+  .refine(wordsBetween(500, 1300), "bodyMarkdown must contain 500 to 1300 words before Sources");
 
 export const markdownArticleSchema = z.object({
   lead: leadSchema,
@@ -160,7 +178,11 @@ export const markdownArticleSchema = z.object({
 export type MarkdownArticle = z.infer<typeof markdownArticleSchema>;
 
 export const titleSchema = z.string().min(60).max(100)
-  .refine((value) => !/[!！]|\p{Extended_Pictographic}/u.test(value), "title must avoid hype and emoji");
+  .refine((value) => !/[!！]|\p{Extended_Pictographic}/u.test(value), "title must avoid hype and emoji")
+  .refine((value) => !hasHypeWording(value), "title must avoid hype")
+  .refine(hasNoGeneralization, "title must not generalise about Japanese women")
+  .refine(hasNoFictionalAnecdote, "title must not invent a personal anecdote")
+  .refine((value) => !/\bMount Fuji\b|\bcherry blossoms?\b|\btorii\b/iu.test(value), "title must avoid tourist motifs");
 
 export const generatedArticleSchema = z.object({
   version: z.literal("1"),
@@ -172,7 +194,7 @@ export const generatedArticleSchema = z.object({
     lead: leadSchema,
     bodyMarkdown: bodyBaseSchema
       .refine((value) => /^#{0,3}\s*Sources:\s*$/mu.test(value), "bodyMarkdown must contain a Sources section")
-      .refine(wordsBetween(800, 1200), "bodyMarkdown must contain 800 to 1200 words"),
+      .refine(wordsBetween(500, 1400), "bodyMarkdown must contain 500 to 1400 words"),
     hashtags: z.array(z.string().regex(/^[a-z0-9][a-z0-9-]*$/u)).min(3).max(5),
     estimatedReadMinutes: z.number().int().min(1).max(30),
     sources: z.array(z.object({

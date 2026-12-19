@@ -41,3 +41,27 @@ describe("Workers AI client", () => {
     await expect(ai.run("model", { prompt: "x", steps: 4 })).resolves.toEqual({ image: Buffer.from([1, 2, 3]).toString("base64") });
   });
 });
+
+describe("Workers AI audio", () => {
+  it("wraps audio/mpeg and octet-stream responses", async () => {
+    for (const type of ["audio/mpeg", "application/octet-stream"]) {
+      const fetchImpl = vi.fn<typeof fetch>().mockResolvedValue(new Response(Uint8Array.from([9, 8, 7]), {
+        status: 200,
+        headers: { "content-type": type },
+      }));
+      const ai = createWorkersAi("account", token, fetchImpl);
+      await expect(ai.run("@cf/deepgram/aura-2-en", { text: "hi" })).resolves.toEqual({ audio: Buffer.from([9, 8, 7]).toString("base64") });
+    }
+  });
+
+  it("throws a short error without the token on a failed audio response", async () => {
+    const fetchImpl = vi.fn<typeof fetch>().mockResolvedValue(new Response("x", {
+      status: 500,
+      headers: { "content-type": "audio/mpeg" },
+    }));
+    const ai = createWorkersAi("account", token, fetchImpl);
+    const error = await ai.run("m", {}).catch((caught: unknown) => caught);
+    expect(String(error)).toContain("failed: 500");
+    expect(String(error)).not.toContain(token);
+  });
+});
