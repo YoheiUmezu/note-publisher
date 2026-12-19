@@ -26,6 +26,13 @@ describe("Tokyo morning schedule", () => {
     expect(jsonObjectFromModel("Note:\n{\nnot json\n{\"category\":\"04\"}")).toEqual({ category: "04" });
   });
 
+  it("reads a brief whose keys were left unquoted", () => {
+    expect(jsonObjectFromModel("{\ncategory: \"01\",\ntheme: \"Morning markets\"\n}")).toEqual({
+      category: "01",
+      theme: "Morning markets",
+    });
+  });
+
   it("uses a brief nested under shape when the model echoes the instruction", () => {
     const raw = JSON.stringify({
       category: "04",
